@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <!-- SpatialGrid "Lattice Route" master mark — ink on transparent -->
+  <g stroke="#14181D" stroke-width="34" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M100 412 L100 100 L412 100"/>
+  </g>
+  <rect x="68" y="380" width="64" height="64" fill="#14181D"/>
+  <circle cx="412" cy="100" r="44" stroke="#14181D" stroke-width="34" fill="none"/>
+  <circle cx="412" cy="100" r="44" stroke="#F2B705" stroke-width="14" fill="none"/>
+</svg>

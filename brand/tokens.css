@@ -1,0 +1,39 @@
+/* SpatialGrid design tokens v1.0 — Field (light) & Instrument (dark) themes */
+:root, .sg-field {
+  --sg-ink: #14181D; --sg-bone: #FAF8F3; --sg-paper: #F5F3EC;
+  --sg-signal: #F2B705; --sg-signal-deep: #8F6600; --sg-ochre: #B07800; --sg-chrome: #E6A700;
+  --sg-slate: #565E66; --sg-ash: #8B9298; --sg-gridline: #E3DFD6;
+  --sg-verdigris: #2E7D5F; --sg-flare: #CE3A2D; --sg-blueprint: #4A6FA5;
+
+  --sg-surface-canvas: var(--sg-bone); --sg-surface-panel: #FFFFFF;
+  --sg-text-primary: var(--sg-ink); --sg-text-muted: var(--sg-slate);
+  --sg-action-accent: var(--sg-ochre);
+  --sg-status-covered: var(--sg-verdigris); --sg-status-gap: var(--sg-flare);
+
+  --sg-map-land: #EFEDE6; --sg-map-water: #D8E4E8; --sg-map-road: #FDFCF9; --sg-map-road-minor: #E4E0D6;
+  --sg-map-boundary: #A9A297; --sg-map-route: var(--sg-chrome);
+  --sg-map-facility: var(--sg-ink); --sg-map-demand-fill: #FFFFFF; --sg-map-demand-ring: var(--sg-ink);
+  --sg-map-h3: color-mix(in srgb, var(--sg-blueprint) 45%, transparent);
+  --sg-map-coverage: color-mix(in srgb, var(--sg-verdigris) 16%, transparent);
+
+  --sg-space-1: 4px; --sg-space-2: 8px; --sg-space-3: 12px; --sg-space-4: 16px;
+  --sg-space-6: 24px; --sg-space-8: 32px; --sg-space-12: 48px; --sg-space-16: 64px;
+  --sg-radius-sm: 3px; --sg-radius-md: 6px; --sg-radius-lg: 10px;
+  --sg-motion-instant: 80ms; --sg-motion-standard: 160ms; --sg-motion-pan: 240ms;
+  --sg-motion-ease: cubic-bezier(.2, 0, .2, 1);
+  --sg-focus-ring: 0 0 0 2px var(--sg-bone), 0 0 0 4px var(--sg-signal);
+  --sg-font-display: "Space Grotesk", sans-serif;
+  --sg-font-body: "Inter", sans-serif;
+  --sg-font-mono: "JetBrains Mono", monospace;
+}
+.sg-instrument {
+  --sg-surface-canvas: #0F1418; --sg-surface-panel: #1D232B;
+  --sg-text-primary: #F5F3EC; --sg-text-muted: #8B9298;
+  --sg-action-accent: var(--sg-signal);
+  --sg-map-land: #141A20; --sg-map-water: #0B1117; --sg-map-road: #39424C; --sg-map-road-minor: #252D35;
+  --sg-map-boundary: #4A535B; --sg-map-route: var(--sg-signal);
+  --sg-map-facility: #F5F3EC; --sg-map-demand-fill: #1D232B; --sg-map-demand-ring: #F5F3EC;
+  --sg-map-h3: color-mix(in srgb, var(--sg-blueprint) 60%, transparent);
+  --sg-map-coverage: color-mix(in srgb, var(--sg-verdigris) 28%, transparent);
+  --sg-gridline: #2A323B;
+}
