@@ -29,3 +29,7 @@ Master design file (editable): **SpatialGrid — Brand Identity & Design System 
 Contrast table and remediation are on board A15 of the Paper file. Summary: ink/bone 16.79:1 (AAA);
 signal/ink 9.80:1; ochre/bone 4.86:1; ash and chrome are non-text colors only.
 Gap/approximate/synthetic data use pattern encodings, not color alone.
+
+## exports/
+- `spatialgrid-brandbook.pdf` — 17-page combined brand guide (all artboards, A0–A16)
+- `A0–A16 *.png` — per-board PNG exports from the Paper master
