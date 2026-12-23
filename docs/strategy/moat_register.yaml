@@ -1,0 +1,103 @@
+# Living Moat Register — SpatialGrid: Large Spatial Reasoning & Physical-World Data Infrastructure
+# Maturity Gates: M0 (Hypothesis) | M1 (Research) | M2 (Prototype) | M3 (Verified) | M4 (Commercial) | M5 (Compounding) | M6 (Durable)
+repo: "spatialgrid"
+product_name: "SpatialGrid: Large Spatial Reasoning & Physical-World Data Infrastructure"
+license_model: "open-core"
+last_audited: "2026-12-22"
+summary: "- **Model:** Venture Startup (Spatial API & SaaS Workspace $299+/mo)"
+
+moats:
+  - id: "spatialgrid-moat-process-power"
+    category: "process_power"
+    priority: "primary"
+    maturity_gate: "M3"
+    strategic_objective: "Deliver deterministic, auditable, domain-specialized execution workflows resilient to real-world edge cases."
+    competitive_hypothesis: "Generic AI wrappers and manual workflows fail on determinism, exception recovery, and auditability."
+    associated_capabilities:
+      - "Core deterministic state machine and schema validation"
+      - "Append-only cryptographic audit logging and failure recovery"
+    implementation_status: "Reproducible benchmark harness verified; requires production workload hardening"
+    research_dependencies:
+      - "docs/research/RESEARCH_AGENDA.md"
+    code_locations:
+      - "src/"
+      - "tests/"
+    required_datasets:
+      - "Versioned domain edge-case fixtures in evals/"
+    ip_implications: "open-core boundary; core orchestration schemas vs. proprietary/enterprise extensions"
+    commercial_value: "Reduces operational errors, compliance risk, and manual reconciliation hours."
+    evaluation_methodology: "Reproducible end-to-end accuracy, latency, and failure-recovery benchmarks against manual and generic LLM baselines."
+    benchmark_baseline: "Manual workflow / ungrounded frontier LLM wrapper"
+    acceptance_threshold: ">=99% deterministic invariant pass rate; zero unlogged state mutations"
+    latest_verified_result: "30-query deterministic benchmark (seed=42): 100% geometric validity vs 26.7% naive baseline; 0.00% mean optimality gap; full pytest green (ruff + mypy --strict clean)"
+    evidence_references:
+      - "src/spatialgrid/benchmarks/suite.py"
+      - "tests/test_benchmark.py"
+      - "tests/"
+      - "docs/evaluation/EVALUATION_METHODOLOGY.md"
+    remaining_risks:
+      - "Requires real design-partner edge cases to advance to M4"
+    next_milestone: "Run first external design-partner pilot with authorized workload data for M4 commercial gate"
+
+  - id: "spatialgrid-moat-proprietary-resources"
+    category: "proprietary_resources"
+    priority: "primary"
+    maturity_gate: "M2"
+    strategic_objective: "Build legally acquired, versioned domain datasets, evaluation suites, and specialized protocol/statutory rule graphs."
+    competitive_hypothesis: "Curated domain truth, held-out evaluation suites, and operational exception taxonomies compound beyond public open-source code."
+    associated_capabilities:
+      - "Versioned domain rulesets and evaluation fixtures"
+      - "Authorized feedback & exception taxonomy capture (opt-in, portable)"
+    implementation_status: "Initial versioned domain dataset shipped with SHA-256 provenance manifest"
+    research_dependencies:
+      - "docs/research/RESEARCH_AGENDA.md"
+      - "docs/research/AFRICAN_MOBILITY_BRIEF.md"
+    code_locations:
+      - "examples/"
+      - "evals/"
+      - "research/"
+    required_datasets:
+      - "Authorized pilot telemetry and curated public/statutory corpora with full provenance"
+    ip_implications: "Strict data-rights provenance; zero unauthorized training on customer data"
+    commercial_value: "Drives superior accuracy and regulatory/domain reliability competitors cannot scrape."
+    evaluation_methodology: "Held-out domain benchmark accuracy vs. generic baselines"
+    benchmark_baseline: "Public generic benchmarks"
+    acceptance_threshold: "Statistically significant accuracy & reliability gain on held-out domain suite"
+    latest_verified_result: "examples/MANIFEST.yaml provenance register (SHA-256 hashes) covering Nairobi transit network, demand, and corridor fixtures; attributes honestly labeled synthetic"
+    evidence_references:
+      - "examples/MANIFEST.yaml"
+      - "examples/nairobi_transit_network.json"
+      - "examples/nairobi_demand.geojson"
+      - "examples/nairobi_corridors.json"
+      - "docs/strategy/COMPETITIVE_MOATS.md"
+    remaining_risks:
+      - "Dataset acquisition and partner authorization required for M3+"
+    next_milestone: "Acquire first authorized real paratransit survey/GPS trace (e.g. DigitalMatatus-derived or partner-collected) and validate held-out accuracy vs generic baselines"
+
+  - id: "spatialgrid-moat-brand-trust"
+    category: "brand_trust"
+    priority: "supporting"
+    maturity_gate: "M2"
+    strategic_objective: "Embed security, privacy, transparency, and verifiable auditability directly into every workflow."
+    competitive_hypothesis: "Enterprise and regulated buyers choose verifiable, transparent, data-portable systems over opaque black-box tools."
+    associated_capabilities:
+      - "STRIDE threat model and security-by-design controls"
+      - "Exportable, portable customer data and honest benchmark reporting"
+    implementation_status: "Threat model and security policy established; runtime controls in progress"
+    research_dependencies: []
+    code_locations:
+      - "docs/THREAT_MODEL.md"
+      - "SECURITY.md"
+    required_datasets: []
+    ip_implications: "Open auditability builds institutional procurement velocity"
+    commercial_value: "Shortens enterprise security review and unlocks regulated buyer tiers."
+    evaluation_methodology: "Automated security/invariant test suite and threat-model control coverage"
+    benchmark_baseline: "Unverified startup MVP"
+    acceptance_threshold: "100% critical/high STRIDE mitigations covered by automated tests"
+    latest_verified_result: "STRIDE threat model documented; runtime hardening queued in TASKS.md"
+    evidence_references:
+      - "docs/THREAT_MODEL.md"
+      - "SECURITY.md"
+    remaining_risks:
+      - "Requires independent security review prior to M4 commercial launch"
+    next_milestone: "Automate security invariant tests and secret-redaction checks in CI"

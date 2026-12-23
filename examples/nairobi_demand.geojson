@@ -1,0 +1,21 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {"type": "Feature", "id": "nbo-d01", "geometry": {"type": "Point", "coordinates": [36.8172, -1.2864]}, "properties": {"name": "Nairobi CBD", "demand_units": 200, "metadata": {"kind": "employment_center"}}},
+    {"type": "Feature", "id": "nbo-d02", "geometry": {"type": "Point", "coordinates": [36.7880, -1.3133]}, "properties": {"name": "Kibera", "demand_units": 180, "metadata": {"kind": "residential_high_density"}}},
+    {"type": "Feature", "id": "nbo-d03", "geometry": {"type": "Point", "coordinates": [36.8570, -1.2570]}, "properties": {"name": "Mathare", "demand_units": 90, "metadata": {"kind": "residential_high_density"}}},
+    {"type": "Feature", "id": "nbo-d04", "geometry": {"type": "Point", "coordinates": [36.8490, -1.2730]}, "properties": {"name": "Eastleigh", "demand_units": 110, "metadata": {"kind": "commercial_residential"}}},
+    {"type": "Feature", "id": "nbo-d05", "geometry": {"type": "Point", "coordinates": [36.8110, -1.2635]}, "properties": {"name": "Westlands", "demand_units": 60, "metadata": {"kind": "commercial"}}},
+    {"type": "Feature", "id": "nbo-d06", "geometry": {"type": "Point", "coordinates": [36.8980, -1.3220]}, "properties": {"name": "Embakasi", "demand_units": 150, "metadata": {"kind": "residential_industrial"}}},
+    {"type": "Feature", "id": "nbo-d07", "geometry": {"type": "Point", "coordinates": [36.8990, -1.2200]}, "properties": {"name": "Kasarani", "demand_units": 140, "metadata": {"kind": "residential"}}},
+    {"type": "Feature", "id": "nbo-d08", "geometry": {"type": "Point", "coordinates": [36.7840, -1.2060]}, "properties": {"name": "Ruaka", "demand_units": 85, "metadata": {"kind": "residential_growth"}}},
+    {"type": "Feature", "id": "nbo-d09", "geometry": {"type": "Point", "coordinates": [36.7410, -1.2950]}, "properties": {"name": "Dagoretti", "demand_units": 130, "metadata": {"kind": "residential"}}},
+    {"type": "Feature", "id": "nbo-d10", "geometry": {"type": "Point", "coordinates": [36.7060, -1.3190]}, "properties": {"name": "Karen", "demand_units": 45, "metadata": {"kind": "residential_low_density"}}},
+    {"type": "Feature", "id": "nbo-d11", "geometry": {"type": "Point", "coordinates": [36.7550, -1.3470]}, "properties": {"name": "Langata", "demand_units": 95, "metadata": {"kind": "residential"}}},
+    {"type": "Feature", "id": "nbo-d12", "geometry": {"type": "Point", "coordinates": [36.7450, -1.3970]}, "properties": {"name": "Ongata Rongai", "demand_units": 70, "metadata": {"kind": "residential_growth"}}},
+    {"type": "Feature", "id": "nbo-d13", "geometry": {"type": "Point", "coordinates": [36.8980, -1.2870]}, "properties": {"name": "Umoja", "demand_units": 120, "metadata": {"kind": "residential"}}},
+    {"type": "Feature", "id": "nbo-d14", "geometry": {"type": "Point", "coordinates": [36.8350, -1.3090]}, "properties": {"name": "South B", "demand_units": 75, "metadata": {"kind": "residential"}}},
+    {"type": "Feature", "id": "nbo-d15", "geometry": {"type": "Point", "coordinates": [36.8760, -1.2870]}, "properties": {"name": "Buruburu", "demand_units": 110, "metadata": {"kind": "residential"}}},
+    {"type": "Feature", "id": "nbo-d16", "geometry": {"type": "Point", "coordinates": [36.8880, -1.2200]}, "properties": {"name": "Roysambu", "demand_units": 100, "metadata": {"kind": "commercial_residential"}}}
+  ]
+}

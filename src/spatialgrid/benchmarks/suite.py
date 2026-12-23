@@ -7,21 +7,36 @@ import random
 import time
 
 from spatialgrid.geo_utils import haversine_km
-from spatialgrid.index import SpatialIndex, generate_synthetic_facilities
+from spatialgrid.index import (
+    SpatialIndex,
+    TransitIndex,
+    generate_synthetic_facilities,
+    generate_synthetic_transit_network,
+)
 from spatialgrid.models import (
     BenchmarkCaseResult,
     BenchmarkSummary,
+    CorridorCongestionRequest,
+    CorridorSegment,
     CoverageGapRequest,
     DemandNode,
     Facility,
     GeoPoint,
+    InterchangeAnalysisRequest,
     NearestFacilitiesRequest,
     OptimizeDispatchRequest,
+    OptimizeSitingRequest,
+    SitingCandidate,
+    TransitCoverageRequest,
+    TransitStop,
     VehicleSpec,
 )
 from spatialgrid.solver import (
+    corridor_congestion,
+    level_of_service,
     naive_llm_guess_dispatch,
     optimize_dispatch,
+    optimize_siting,
     validate_dispatch_solution,
 )
 
@@ -296,19 +311,320 @@ def _run_optimize_dispatch_cases(
     return results
 
 
+def _euclidean_nearest_stop(
+    stops: list[TransitStop], point: GeoPoint
+) -> TransitStop | None:
+    """Naive flat-earth nearest stop used as the LLM-style baseline."""
+    best: TransitStop | None = None
+    best_dist = math.inf
+    for stop in stops:
+        dist = math.hypot(stop.location.lat - point.lat, stop.location.lon - point.lon)
+        if dist < best_dist or (
+            dist == best_dist and best is not None and stop.stop_id < best.stop_id
+        ):
+            best_dist = dist
+            best = stop
+    return best
+
+
+def _exact_nearest_stop(stops: list[TransitStop], point: GeoPoint) -> TransitStop | None:
+    """Brute-force exact-haversine nearest stop for ground-truth verification."""
+    best: TransitStop | None = None
+    best_dist = math.inf
+    for stop in stops:
+        dist = haversine_km(stop.location, point)
+        if dist < best_dist or (
+            dist == best_dist and best is not None and stop.stop_id < best.stop_id
+        ):
+            best_dist = dist
+            best = stop
+    return best
+
+
+def _run_transit_coverage_cases(
+    transit_index: TransitIndex,
+    stops: list[TransitStop],
+    rng: random.Random,
+) -> list[BenchmarkCaseResult]:
+    """Run 3 deterministic transit_coverage benchmark queries."""
+    # (walk_distance_km, node_count)
+    configs: list[tuple[float, int]] = [(0.5, 8), (0.8, 10), (0.3, 6)]
+
+    results: list[BenchmarkCaseResult] = []
+    for idx, (walk_km, node_count) in enumerate(configs, start=1):
+        nodes = [
+            DemandNode(
+                demand_id=f"tc-{idx:02d}-node-{n + 1:02d}",
+                org_id="bench-org",
+                location=GeoPoint(
+                    lat=round(41.8781 + rng.uniform(-0.12, 0.12), 6),
+                    lon=round(-87.6298 + rng.uniform(-0.15, 0.15), 6),
+                ),
+                demand_units=rng.randint(5, 40),
+            )
+            for n in range(node_count)
+        ]
+        req = TransitCoverageRequest(
+            org_id="bench-org", demand_nodes=nodes, walk_distance_km=walk_km
+        )
+
+        t0 = time.perf_counter()
+        resp = transit_index.transit_coverage(req)
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+
+        expected_uncovered: set[str] = set()
+        baseline_uncovered: set[str] = set()
+        for node in nodes:
+            nearest = _exact_nearest_stop(stops, node.location)
+            if nearest is None or haversine_km(nearest.location, node.location) > walk_km:
+                expected_uncovered.add(node.demand_id)
+            naive = _euclidean_nearest_stop(stops, node.location)
+            naive_dist = (
+                _euclidean_deg_approx_km(naive.location, node.location)
+                if naive is not None
+                else math.inf
+            )
+            if naive is None or naive_dist > walk_km:
+                baseline_uncovered.add(node.demand_id)
+
+        actual_uncovered = {u.demand_node.demand_id for u in resp.uncovered_nodes}
+        sg_valid = (
+            actual_uncovered == expected_uncovered
+            and resp.covered_count == len(nodes) - len(expected_uncovered)
+        )
+        baseline_valid = baseline_uncovered == expected_uncovered
+
+        results.append(
+            BenchmarkCaseResult(
+                case_id=f"tc-{idx:02d}",
+                category="transit_coverage",
+                spatialgrid_valid=sg_valid,
+                baseline_valid=baseline_valid,
+                spatialgrid_latency_ms=latency_ms,
+                optimality_gap_pct=None,
+            )
+        )
+    return results
+
+
+def _run_interchange_cases(
+    transit_index: TransitIndex,
+    stops: list[TransitStop],
+) -> list[BenchmarkCaseResult]:
+    """Run 2 deterministic interchange_analysis benchmark queries."""
+    configs: list[float] = [0.4, 0.8]
+    formal_stops = [s for s in stops if s.category == "formal"]
+    paratransit_stops = [s for s in stops if s.category == "paratransit"]
+
+    results: list[BenchmarkCaseResult] = []
+    for idx, max_walk in enumerate(configs, start=1):
+        req = InterchangeAnalysisRequest(org_id="bench-org", max_walk_km=max_walk)
+
+        t0 = time.perf_counter()
+        resp = transit_index.interchange_analysis(req)
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+
+        expected_links: dict[str, str] = {}
+        baseline_links: dict[str, str] = {}
+        for formal in formal_stops:
+            exact = _exact_nearest_stop(paratransit_stops, formal.location)
+            if exact is not None:
+                expected_links[formal.stop_id] = exact.stop_id
+            naive = _euclidean_nearest_stop(paratransit_stops, formal.location)
+            if naive is not None:
+                baseline_links[formal.stop_id] = naive.stop_id
+
+        actual_links = {link.formal_stop_id: link.paratransit_stop_id for link in resp.links}
+        sg_valid = actual_links == expected_links
+        baseline_valid = baseline_links == expected_links
+
+        results.append(
+            BenchmarkCaseResult(
+                case_id=f"ia-{idx:02d}",
+                category="interchange_analysis",
+                spatialgrid_valid=sg_valid,
+                baseline_valid=baseline_valid,
+                spatialgrid_latency_ms=latency_ms,
+                optimality_gap_pct=None,
+            )
+        )
+    return results
+
+
+def _run_corridor_congestion_cases(rng: random.Random) -> list[BenchmarkCaseResult]:
+    """Run 3 deterministic corridor_congestion benchmark queries."""
+    # (segment_count, demand_multiplier)
+    configs: list[tuple[int, float]] = [(4, 0.6), (5, 1.0), (4, 1.6)]
+
+    results: list[BenchmarkCaseResult] = []
+    for idx, (seg_count, demand_mult) in enumerate(configs, start=1):
+        segments = [
+            CorridorSegment(
+                segment_id=f"cc-{idx:02d}-seg-{s + 1:02d}",
+                org_id="bench-org",
+                name=f"Benchmark Corridor {idx}-{s + 1}",
+                path=[
+                    GeoPoint(
+                        lat=round(41.8781 + rng.uniform(-0.05, 0.05), 6),
+                        lon=round(-87.6298 + rng.uniform(-0.06, 0.06), 6),
+                    ),
+                    GeoPoint(
+                        lat=round(41.8781 + rng.uniform(-0.05, 0.05), 6),
+                        lon=round(-87.6298 + rng.uniform(-0.06, 0.06), 6),
+                    ),
+                ],
+                lanes=2 + (s % 3),
+                capacity_vph=1200 + 400 * (s % 3),
+                free_flow_speed_kmh=35.0 + 10.0 * (s % 3),
+                demand_vph=int((900 + 500 * s) * demand_mult),
+            )
+            for s in range(seg_count)
+        ]
+        req = CorridorCongestionRequest(org_id="bench-org", segments=segments)
+
+        t0 = time.perf_counter()
+        resp = corridor_congestion(req)
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+
+        expected_los: dict[str, str] = {}
+        baseline_los: dict[str, str] = {}
+        for seg in segments:
+            vc = seg.demand_vph / seg.capacity_vph
+            expected_los[seg.segment_id] = level_of_service(vc)
+            naive_speed = seg.free_flow_speed_kmh * max(0.0, 1.0 - vc)
+            baseline_los[seg.segment_id] = (
+                "A" if naive_speed > 0.9 * seg.free_flow_speed_kmh else "F"
+            )
+
+        actual_los = {seg.segment_id: seg.level_of_service for seg in resp.segments}
+        sg_valid = actual_los == expected_los
+        baseline_valid = baseline_los == expected_los
+
+        results.append(
+            BenchmarkCaseResult(
+                case_id=f"cc-{idx:02d}",
+                category="corridor_congestion",
+                spatialgrid_valid=sg_valid,
+                baseline_valid=baseline_valid,
+                spatialgrid_latency_ms=latency_ms,
+                optimality_gap_pct=None,
+            )
+        )
+    return results
+
+
+def _run_optimize_siting_cases(rng: random.Random) -> list[BenchmarkCaseResult]:
+    """Run 2 deterministic optimize_siting benchmark queries."""
+    # (k, radius_km, candidate_count, node_count)
+    configs: list[tuple[int, float, int, int]] = [(3, 0.6, 10, 12), (4, 0.4, 12, 15)]
+
+    results: list[BenchmarkCaseResult] = []
+    for idx, (k, radius_km, cand_count, node_count) in enumerate(configs, start=1):
+        candidates = [
+            SitingCandidate(
+                candidate_id=f"os-{idx:02d}-cand-{c + 1:02d}",
+                org_id="bench-org",
+                location=GeoPoint(
+                    lat=round(41.8781 + rng.uniform(-0.10, 0.10), 6),
+                    lon=round(-87.6298 + rng.uniform(-0.12, 0.12), 6),
+                ),
+            )
+            for c in range(cand_count)
+        ]
+        nodes = [
+            DemandNode(
+                demand_id=f"os-{idx:02d}-node-{n + 1:02d}",
+                org_id="bench-org",
+                location=GeoPoint(
+                    lat=round(41.8781 + rng.uniform(-0.10, 0.10), 6),
+                    lon=round(-87.6298 + rng.uniform(-0.12, 0.12), 6),
+                ),
+                demand_units=rng.randint(5, 30),
+            )
+            for n in range(node_count)
+        ]
+        req = OptimizeSitingRequest(
+            org_id="bench-org",
+            candidates=candidates,
+            demand_nodes=nodes,
+            k=k,
+            coverage_radius_km=radius_km,
+        )
+
+        t0 = time.perf_counter()
+        resp = optimize_siting(req)
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+
+        picked_ids = [pick.candidate_id for pick in resp.selected]
+        sg_valid = len(set(picked_ids)) == len(picked_ids) and len(picked_ids) <= k
+        for pick in resp.selected:
+            cand = next(c for c in candidates if c.candidate_id == pick.candidate_id)
+            actual_newly = {
+                node.demand_id
+                for node in nodes
+                if haversine_km(cand.location, node.location) <= radius_km
+            } - {
+                nid
+                for prev in resp.selected[: pick.rank - 1]
+                for nid in prev.newly_covered_node_ids
+            }
+            if set(pick.newly_covered_node_ids) != actual_newly:
+                sg_valid = False
+
+        centroid = GeoPoint(
+            lat=sum(n.location.lat for n in nodes) / len(nodes),
+            lon=sum(n.location.lon for n in nodes) / len(nodes),
+        )
+        naive_sorted = sorted(
+            candidates,
+            key=lambda c: (_euclidean_deg_approx_km(c.location, centroid), c.candidate_id),
+        )
+        naive_picks = naive_sorted[:k]
+        naive_covered = {
+            node.demand_id
+            for cand in naive_picks
+            for node in nodes
+            if haversine_km(cand.location, node.location) <= radius_km
+        }
+        sg_covered = {nid for pick in resp.selected for nid in pick.newly_covered_node_ids}
+        baseline_valid = naive_covered == sg_covered
+
+        results.append(
+            BenchmarkCaseResult(
+                case_id=f"os-{idx:02d}",
+                category="optimize_siting",
+                spatialgrid_valid=sg_valid,
+                baseline_valid=baseline_valid,
+                spatialgrid_latency_ms=latency_ms,
+                optimality_gap_pct=None,
+            )
+        )
+    return results
+
+
 def run_benchmark_suite(seed: int = 42) -> BenchmarkSummary:
-    """Run the deterministic 20-query SpatialGrid benchmark suite."""
+    """Run the deterministic multi-domain SpatialGrid benchmark suite."""
     rng = random.Random(seed)
     facilities = generate_synthetic_facilities(org_id="bench-org", count=40, seed=seed)
 
     index = SpatialIndex()
     index.add_facilities(facilities)
 
+    stops, routes = generate_synthetic_transit_network(
+        org_id="bench-org", stop_count=18, route_count=4, seed=seed
+    )
+    transit_index = TransitIndex()
+    transit_index.ingest_network(stops, routes)
+
     depot = next(fac for fac in facilities if fac.active)
     cases: list[BenchmarkCaseResult] = []
     cases.extend(_run_nearest_facilities_cases(index, facilities))
     cases.extend(_run_coverage_gap_cases(index, facilities, rng))
     cases.extend(_run_optimize_dispatch_cases(depot, rng))
+    cases.extend(_run_transit_coverage_cases(transit_index, stops, rng))
+    cases.extend(_run_interchange_cases(transit_index, stops))
+    cases.extend(_run_corridor_congestion_cases(rng))
+    cases.extend(_run_optimize_siting_cases(rng))
 
     total = len(cases)
     sg_valid_pct = round(sum(1 for c in cases if c.spatialgrid_valid) / total * 100.0, 2)
@@ -317,7 +633,8 @@ def run_benchmark_suite(seed: int = 42) -> BenchmarkSummary:
     spatial_latencies = [
         c.spatialgrid_latency_ms
         for c in cases
-        if c.category in ("nearest_facilities", "coverage_gap")
+        if c.category
+        in ("nearest_facilities", "coverage_gap", "transit_coverage", "interchange_analysis")
     ]
     p95_latency_ms = round(_percentile(spatial_latencies, 95.0), 3)
 

@@ -75,7 +75,8 @@ WORKSPACE_HTML = """<!DOCTYPE html>
       cursor: pointer;
       margin-top: 2px;
     }
-    button:hover { opacity: 0.92; }
+    button:hover:not(:disabled) { opacity: 0.92; }
+    button:disabled { opacity: 0.55; cursor: wait; }
     .secondary { background: #1e293b; color: var(--text); border: 1px solid var(--border); }
     .kpi-bar {
       display: grid;
@@ -101,6 +102,8 @@ WORKSPACE_HTML = """<!DOCTYPE html>
       overflow-x: auto;
       max-height: 220px;
     }
+    pre[data-state="error"] { border-color: #ef4444; color: #fecaca; }
+    pre[data-state="ok"] { border-color: #10b981; }
     #map { width: 100%; height: 100%; position: relative; }
     @media (max-width: 820px) {
       body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
@@ -151,6 +154,7 @@ WORKSPACE_HTML = """<!DOCTYPE html>
     </div>
     <div class="section">
       <button id="solveBtn" type="button" class="secondary">Run Sample Dispatch (GeoJSON)</button>
+      <button id="h3Btn" type="button" class="secondary">H3 Summary</button>
     </div>
     <div class="section">
       <label for="ingestInput">GeoJSON FeatureCollection</label>
@@ -177,6 +181,10 @@ WORKSPACE_HTML = """<!DOCTYPE html>
         <div class="kpi-card">
           <div class="kpi-label">Latency</div>
           <div id="kpiLatency" class="kpi-value">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">H3 Cells</div>
+          <div id="kpiH3Cells" class="kpi-value">--</div>
         </div>
       </div>
       <label for="output">Status &amp; Metrics</label>
@@ -244,6 +252,27 @@ WORKSPACE_HTML = """<!DOCTYPE html>
       });
     }
 
+    function setBusy(btn, busy) {
+      if (!btn) return;
+      if (busy) {
+        if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Loading...";
+      } else {
+        btn.disabled = false;
+        if (btn.dataset.label) btn.textContent = btn.dataset.label;
+      }
+    }
+
+    function setOutput(text, state) {
+      outputEl.textContent = text;
+      if (state) {
+        outputEl.setAttribute("data-state", state);
+      } else {
+        outputEl.removeAttribute("data-state");
+      }
+    }
+
     function setKpis(opts) {
       const k = opts || {};
       if (k.facilities !== undefined) {
@@ -257,6 +286,9 @@ WORKSPACE_HTML = """<!DOCTYPE html>
       }
       if (k.latencyMs !== undefined) {
         document.getElementById("kpiLatency").textContent = Math.round(k.latencyMs) + " ms";
+      }
+      if (k.h3Cells !== undefined) {
+        document.getElementById("kpiH3Cells").textContent = String(k.h3Cells);
       }
     }
 
@@ -311,128 +343,189 @@ WORKSPACE_HTML = """<!DOCTYPE html>
     }
 
     let cachedFacilities = [];
-    async function loadFacilities() {
+    async function loadFacilities(btn) {
+      const targetBtn = btn || document.getElementById("loadBtn");
       const t0 = performance.now();
-      const orgId = encodeURIComponent(getOrgId());
-      const res = await fetch("/v1/facilities?org_id=" + orgId, { headers: authHeaders() });
-      const data = await res.json();
-      cachedFacilities = data.facilities || [];
-      setKpis({
-        facilities: cachedFacilities.length,
-        latencyMs: performance.now() - t0
-      });
-      outputEl.textContent = JSON.stringify(
-        { org_id: data.org_id, count: cachedFacilities.length },
-        null,
-        2
-      );
-      renderLayers({ facilities: cachedFacilities });
+      setBusy(targetBtn, true);
+      try {
+        const orgId = encodeURIComponent(getOrgId());
+        const res = await fetch("/v1/facilities?org_id=" + orgId, { headers: authHeaders() });
+        const data = await res.json();
+        cachedFacilities = data.facilities || [];
+        setKpis({
+          facilities: cachedFacilities.length,
+          latencyMs: performance.now() - t0
+        });
+        const summary = res.ok
+          ? { org_id: data.org_id, count: cachedFacilities.length }
+          : data;
+        setOutput(JSON.stringify(summary, null, 2), res.ok ? "ok" : "error");
+        renderLayers({ facilities: cachedFacilities });
+      } catch (err) {
+        setOutput("Request failed: " + err.message, "error");
+      } finally {
+        setBusy(targetBtn, false);
+      }
     }
 
-    document.getElementById("loadBtn").addEventListener("click", loadFacilities);
-
-    document.getElementById("nearestBtn").addEventListener("click", async () => {
-      const t0 = performance.now();
-      const orgId = getOrgId();
-      const lat = parseFloat(document.getElementById("nearLat").value);
-      const lon = parseFloat(document.getElementById("nearLon").value);
-      const limit = parseInt(document.getElementById("nearLimit").value, 10) || 3;
-      const res = await fetch("/v1/facilities/nearest", {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({ org_id: orgId, origin: { lat, lon }, limit })
-      });
-      const data = await res.json();
-      setKpis({ latencyMs: performance.now() - t0 });
-      outputEl.textContent = JSON.stringify(data, null, 2);
-      renderLayers({ facilities: cachedFacilities, nearestMatches: data.matches || [] });
+    document.getElementById("loadBtn").addEventListener("click", (ev) => {
+      loadFacilities(ev.currentTarget);
     });
 
-    document.getElementById("gapBtn").addEventListener("click", async () => {
+    document.getElementById("nearestBtn").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
       const t0 = performance.now();
-      const orgId = getOrgId();
-      const radius = parseFloat(document.getElementById("radiusKm").value) || 10.0;
-      const res = await fetch("/v1/coverage-gap", {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({
-          org_id: orgId,
-          demand_nodes: sampleDemands(orgId),
-          service_radius_km: radius
-        })
-      });
-      const data = await res.json();
-      const total = data.total_demand_nodes || 0;
-      const uncovered = data.uncovered_count || 0;
-      const covPct = total > 0 ? Math.round(((total - uncovered) / total) * 100) + "%" : "--";
-      setKpis({ coverage: covPct, latencyMs: performance.now() - t0 });
-      outputEl.textContent = JSON.stringify(data, null, 2);
-      renderLayers({
-        facilities: cachedFacilities,
-        uncoveredNodes: data.uncovered_nodes || []
-      });
+      setBusy(btn, true);
+      try {
+        const orgId = getOrgId();
+        const lat = parseFloat(document.getElementById("nearLat").value);
+        const lon = parseFloat(document.getElementById("nearLon").value);
+        const limit = parseInt(document.getElementById("nearLimit").value, 10) || 3;
+        const res = await fetch("/v1/facilities/nearest", {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify({ org_id: orgId, origin: { lat, lon }, limit })
+        });
+        const data = await res.json();
+        setKpis({ latencyMs: performance.now() - t0 });
+        setOutput(JSON.stringify(data, null, 2), res.ok ? "ok" : "error");
+        renderLayers({ facilities: cachedFacilities, nearestMatches: data.matches || [] });
+      } catch (err) {
+        setOutput("Request failed: " + err.message, "error");
+      } finally {
+        setBusy(btn, false);
+      }
     });
 
-    document.getElementById("solveBtn").addEventListener("click", async () => {
+    document.getElementById("gapBtn").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
+      const t0 = performance.now();
+      setBusy(btn, true);
+      try {
+        const orgId = getOrgId();
+        const radius = parseFloat(document.getElementById("radiusKm").value) || 10.0;
+        const res = await fetch("/v1/coverage-gap", {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify({
+            org_id: orgId,
+            demand_nodes: sampleDemands(orgId),
+            service_radius_km: radius
+          })
+        });
+        const data = await res.json();
+        const total = data.total_demand_nodes || 0;
+        const uncovered = data.uncovered_count || 0;
+        const covPct = total > 0 ? Math.round(((total - uncovered) / total) * 100) + "%" : "--";
+        setKpis({ coverage: covPct, latencyMs: performance.now() - t0 });
+        setOutput(JSON.stringify(data, null, 2), res.ok ? "ok" : "error");
+        renderLayers({
+          facilities: cachedFacilities,
+          uncoveredNodes: data.uncovered_nodes || []
+        });
+      } catch (err) {
+        setOutput("Request failed: " + err.message, "error");
+      } finally {
+        setBusy(btn, false);
+      }
+    });
+
+    document.getElementById("solveBtn").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
       const t0 = performance.now();
       const orgId = getOrgId();
       if (!cachedFacilities.length) {
-        outputEl.textContent = "Load facilities first.";
+        setOutput("Load facilities first.", "error");
         return;
       }
-      const depotId = cachedFacilities[0].facility_id;
-      const res = await fetch("/v1/dispatch/optimize?format=geojson", {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({
-          org_id: orgId,
-          depot_facility_id: depotId,
-          vehicles: [
-            { vehicle_id: "veh-1", capacity: 30 },
-            { vehicle_id: "veh-2", capacity: 30 }
-          ],
-          stops: sampleDemands(orgId)
-        })
-      });
-      const geojson = await res.json();
-      let distKm = 0;
-      for (const f of geojson.features || []) {
-        if (f.properties && typeof f.properties.distance_km === "number") {
-          distKm += f.properties.distance_km;
+      setBusy(btn, true);
+      try {
+        const depotId = cachedFacilities[0].facility_id;
+        const res = await fetch("/v1/dispatch/optimize?format=geojson", {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify({
+            org_id: orgId,
+            depot_facility_id: depotId,
+            vehicles: [
+              { vehicle_id: "veh-1", capacity: 30 },
+              { vehicle_id: "veh-2", capacity: 30 }
+            ],
+            stops: sampleDemands(orgId)
+          })
+        });
+        const geojson = await res.json();
+        let distKm = 0;
+        for (const f of geojson.features || []) {
+          if (f.properties && typeof f.properties.distance_km === "number") {
+            distKm += f.properties.distance_km;
+          }
         }
+        setKpis({
+          distance: distKm > 0 ? distKm.toFixed(1) + " km" : "--",
+          latencyMs: performance.now() - t0
+        });
+        setOutput(JSON.stringify(geojson, null, 2), res.ok ? "ok" : "error");
+        renderLayers({ facilities: cachedFacilities, routeGeojson: geojson });
+      } catch (err) {
+        setOutput("Request failed: " + err.message, "error");
+      } finally {
+        setBusy(btn, false);
       }
-      setKpis({
-        distance: distKm > 0 ? distKm.toFixed(1) + " km" : "--",
-        latencyMs: performance.now() - t0
-      });
-      outputEl.textContent = JSON.stringify(geojson, null, 2);
-      renderLayers({ facilities: cachedFacilities, routeGeojson: geojson });
     });
 
-    document.getElementById("ingestBtn").addEventListener("click", async () => {
+    document.getElementById("h3Btn").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
+      const t0 = performance.now();
+      setBusy(btn, true);
+      try {
+        const orgId = encodeURIComponent(getOrgId());
+        const res = await fetch("/v1/h3/summary?org_id=" + orgId, { headers: authHeaders() });
+        const data = await res.json();
+        setKpis({
+          h3Cells: Array.isArray(data.cells) ? data.cells.length : "--",
+          latencyMs: performance.now() - t0
+        });
+        setOutput(JSON.stringify(data, null, 2), res.ok ? "ok" : "error");
+      } catch (err) {
+        setOutput("Request failed: " + err.message, "error");
+      } finally {
+        setBusy(btn, false);
+      }
+    });
+
+    document.getElementById("ingestBtn").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
       const t0 = performance.now();
       const orgId = getOrgId();
       const raw = document.getElementById("ingestInput").value.trim();
       if (!raw) {
-        outputEl.textContent = "Paste a GeoJSON FeatureCollection first.";
+        setOutput("Paste a GeoJSON FeatureCollection first.", "error");
         return;
       }
       let geojson;
       try {
         geojson = JSON.parse(raw);
       } catch (err) {
-        outputEl.textContent = "Invalid JSON: " + err.message;
+        setOutput("Invalid JSON: " + err.message, "error");
         return;
       }
-      const res = await fetch("/v1/facilities/ingest", {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({ org_id: orgId, geojson })
-      });
-      const data = await res.json();
-      setKpis({ latencyMs: performance.now() - t0 });
-      outputEl.textContent = JSON.stringify(data, null, 2);
-      if (res.ok) await loadFacilities();
+      setBusy(btn, true);
+      try {
+        const res = await fetch("/v1/facilities/ingest", {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify({ org_id: orgId, geojson })
+        });
+        const data = await res.json();
+        setKpis({ latencyMs: performance.now() - t0 });
+        setOutput(JSON.stringify(data, null, 2), res.ok ? "ok" : "error");
+        if (res.ok) await loadFacilities();
+      } catch (err) {
+        setOutput("Request failed: " + err.message, "error");
+      } finally {
+        setBusy(btn, false);
+      }
     });
   </script>
 </body>

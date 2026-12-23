@@ -13,12 +13,23 @@ import uvicorn
 
 from spatialgrid.api import create_http_app
 from spatialgrid.benchmarks import format_benchmark_markdown, run_benchmark_suite
-from spatialgrid.index import SpatialIndex, generate_synthetic_facilities, load_facilities_geojson
+from spatialgrid.index import (
+    SpatialIndex,
+    TransitIndex,
+    generate_synthetic_facilities,
+    load_demand_nodes_geojson,
+    load_facilities_geojson,
+)
 from spatialgrid.mcp_tools import (
     create_mcp_server,
+    tool_corridor_congestion,
     tool_coverage_gap,
+    tool_ingest_transit_network,
+    tool_interchange_analysis,
     tool_nearest_facilities,
     tool_optimize_dispatch,
+    tool_optimize_siting,
+    tool_transit_coverage,
 )
 from spatialgrid.storage import SQLiteFacilityStore
 
@@ -59,6 +70,12 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Optional path to a SQLite database file for persistent facility storage.",
+    )
+    serve_parser.add_argument(
+        "--transit-network",
+        type=Path,
+        default=None,
+        help="Optional path to a JSON file with 'stops'/'routes' to load on startup.",
     )
 
     serve_http_parser = subparsers.add_parser(
@@ -111,10 +128,16 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional per-org requests-per-minute limit for /v1/* endpoints.",
     )
+    serve_http_parser.add_argument(
+        "--transit-network",
+        type=Path,
+        default=None,
+        help="Optional path to a JSON file with 'stops'/'routes' to load on startup.",
+    )
 
     benchmark_parser = subparsers.add_parser(
         "benchmark",
-        help="Run the 20-query deterministic SpatialGrid benchmark suite.",
+        help="Run the deterministic SpatialGrid benchmark suite.",
     )
     benchmark_parser.add_argument(
         "--json-out",
@@ -134,6 +157,38 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Run an end-to-end demo across nearest_facilities, coverage_gap, and optimize_dispatch."
         ),
+    )
+
+    transit_demo_parser = subparsers.add_parser(
+        "transit-demo",
+        help="Run an end-to-end transit/mobility demo over a network JSON dataset.",
+    )
+    transit_demo_parser.add_argument(
+        "--transit-network",
+        type=Path,
+        required=True,
+        help=(
+            "Path to a JSON file with 'stops'/'routes' "
+            "(e.g. examples/nairobi_transit_network.json)."
+        ),
+    )
+    transit_demo_parser.add_argument(
+        "--demand-geojson",
+        type=Path,
+        required=True,
+        help="Path to a GeoJSON FeatureCollection of demand nodes.",
+    )
+    transit_demo_parser.add_argument(
+        "--corridors",
+        type=Path,
+        default=None,
+        help="Optional path to a JSON file with 'segments' for corridor_congestion.",
+    )
+    transit_demo_parser.add_argument(
+        "--org-id",
+        type=str,
+        default="nairobi-demo",
+        help="org_id namespace for the demo (default: 'nairobi-demo').",
     )
     return parser
 
@@ -205,10 +260,84 @@ def _run_demo() -> dict[str, Any]:
     }
 
 
+def _run_transit_demo(args: argparse.Namespace) -> dict[str, Any]:
+    """Run an end-to-end transit/mobility demo over a loaded network dataset."""
+    org_id = str(args.org_id)
+    transit_index = TransitIndex()
+
+    network_path: Path = args.transit_network
+    network_payload = json.loads(network_path.read_text(encoding="utf-8"))
+    ingest_res = tool_ingest_transit_network(
+        transit_index=transit_index,
+        org_id=org_id,
+        stops=network_payload.get("stops", []),
+        routes=network_payload.get("routes", []),
+    )
+
+    demand_path: Path = args.demand_geojson
+    demand_payload = json.loads(demand_path.read_text(encoding="utf-8"))
+    demand_nodes = [
+        n.model_dump() for n in load_demand_nodes_geojson(demand_payload, default_org_id=org_id)
+    ]
+
+    coverage_res = tool_transit_coverage(
+        transit_index=transit_index,
+        org_id=org_id,
+        demand_nodes=demand_nodes,
+        walk_distance_km=0.6,
+    )
+    interchange_res = tool_interchange_analysis(
+        transit_index=transit_index,
+        org_id=org_id,
+        max_walk_km=0.4,
+    )
+
+    corridors_res: dict[str, Any] | None = None
+    if args.corridors is not None:
+        corridors_path: Path = args.corridors
+        corridors_payload = json.loads(corridors_path.read_text(encoding="utf-8"))
+        corridors_res = tool_corridor_congestion(
+            org_id=org_id,
+            segments=corridors_payload.get("segments", []),
+            peak_factor=1.3,
+        )
+
+    stops_list = transit_index.list_stops(org_id)
+    candidates = [
+        {
+            "candidate_id": f"cand-{s.stop_id}",
+            "org_id": org_id,
+            "location": s.location.model_dump(),
+            "name": f"Candidate at {s.name}",
+        }
+        for s in stops_list
+    ]
+    siting_res = (
+        tool_optimize_siting(
+            org_id=org_id,
+            candidates=candidates,
+            demand_nodes=demand_nodes,
+            k=5,
+            coverage_radius_km=0.6,
+        )
+        if candidates
+        else None
+    )
+
+    return {
+        "org_id": org_id,
+        "ingest": ingest_res,
+        "transit_coverage": coverage_res,
+        "interchange_analysis": interchange_res,
+        "corridor_congestion": corridors_res,
+        "optimize_siting": siting_res,
+    }
+
+
 def _create_index_from_args(
     args: argparse.Namespace,
-) -> tuple[SpatialIndex, bool, SQLiteFacilityStore | None]:
-    """Initialize SpatialIndex (with optional snapshot/SQLite store) and load startup facilities."""
+) -> tuple[SpatialIndex, TransitIndex, bool, SQLiteFacilityStore | None]:
+    """Initialize indexes (with optional snapshot/SQLite store) and load startup data."""
     state_path: Path | None = getattr(args, "state_file", None)
     db_path: Path | None = getattr(args, "db_path", None)
     store = SQLiteFacilityStore(db_path) if db_path is not None else None
@@ -217,6 +346,7 @@ def _create_index_from_args(
         index = SpatialIndex.load_snapshot(state_path)
     else:
         index = SpatialIndex(store=store)
+    transit_index = TransitIndex(store=store)
 
     added_facilities = False
     if args.seed_demo:
@@ -232,7 +362,17 @@ def _create_index_from_args(
         index.add_facilities(facilities)
         added_facilities = True
 
-    return index, added_facilities, store
+    transit_path: Path | None = getattr(args, "transit_network", None)
+    if transit_path is not None:
+        network_payload = json.loads(transit_path.read_text(encoding="utf-8"))
+        tool_ingest_transit_network(
+            transit_index=transit_index,
+            org_id=str(args.org_id),
+            stops=network_payload.get("stops", []),
+            routes=network_payload.get("routes", []),
+        )
+
+    return index, transit_index, added_facilities, store
 
 
 def _load_api_keys_from_env(require_auth: bool) -> dict[str, str] | None:
@@ -258,13 +398,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     if args.command == "serve":
-        index, added_facilities, store = _create_index_from_args(args)
+        index, transit_index, added_facilities, store = _create_index_from_args(args)
         state_path: Path | None = args.state_file
         if state_path is not None and added_facilities:
             index.save_snapshot(state_path)
 
         try:
-            server = create_mcp_server(index=index, seed_demo=False)
+            server = create_mcp_server(index=index, transit_index=transit_index, seed_demo=False)
             server.run()
         finally:
             if store is not None:
@@ -272,10 +412,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "serve-http":
-        index, _, store = _create_index_from_args(args)
+        index, transit_index, _, store = _create_index_from_args(args)
         api_keys = _load_api_keys_from_env(require_auth=bool(args.require_auth))
         app = create_http_app(
             index=index,
+            transit_index=transit_index,
             api_keys=api_keys,
             rate_limit_rpm=args.rate_limit_rpm,
             on_shutdown=store.close if store is not None else None,
@@ -294,6 +435,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "demo":
         demo_summary = _run_demo()
+        print(json.dumps(demo_summary, indent=2))
+        return 0
+
+    if args.command == "transit-demo":
+        demo_summary = _run_transit_demo(args)
         print(json.dumps(demo_summary, indent=2))
         return 0
 

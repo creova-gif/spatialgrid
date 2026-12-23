@@ -1,0 +1,395 @@
+{
+  "org_id": "nairobi-demo",
+  "stops": [
+    {
+      "stop_id": "nbo-f01",
+      "org_id": "nairobi-demo",
+      "name": "Nairobi Central Station",
+      "location": {"lat": -1.2921, "lon": 36.8285},
+      "category": "formal",
+      "modes": ["rail"],
+      "shelter": true,
+      "metadata": {"corridor": "cbd", "status": "operational"}
+    },
+    {
+      "stop_id": "nbo-f02",
+      "org_id": "nairobi-demo",
+      "name": "Syokimau Rail Station",
+      "location": {"lat": -1.3620, "lon": 36.9350},
+      "category": "formal",
+      "modes": ["rail"],
+      "shelter": true,
+      "metadata": {"corridor": "mombasa-rd", "status": "operational"}
+    },
+    {
+      "stop_id": "nbo-f03",
+      "org_id": "nairobi-demo",
+      "name": "Imara Daima Rail Station",
+      "location": {"lat": -1.3490, "lon": 36.8840},
+      "category": "formal",
+      "modes": ["rail"],
+      "shelter": true,
+      "metadata": {"corridor": "mombasa-rd", "status": "operational"}
+    },
+    {
+      "stop_id": "nbo-f04",
+      "org_id": "nairobi-demo",
+      "name": "Makadara Rail Station",
+      "location": {"lat": -1.2960, "lon": 36.8560},
+      "category": "formal",
+      "modes": ["rail"],
+      "shelter": false,
+      "metadata": {"corridor": "mombasa-rd", "status": "operational"}
+    },
+    {
+      "stop_id": "nbo-f05",
+      "org_id": "nairobi-demo",
+      "name": "Roysambu BRT Station",
+      "location": {"lat": -1.2200, "lon": 36.8880},
+      "category": "formal",
+      "modes": ["brt"],
+      "shelter": true,
+      "metadata": {"corridor": "thika-rd", "status": "planned"}
+    },
+    {
+      "stop_id": "nbo-f06",
+      "org_id": "nairobi-demo",
+      "name": "Kasarani BRT Station",
+      "location": {"lat": -1.2280, "lon": 36.8950},
+      "category": "formal",
+      "modes": ["brt"],
+      "shelter": true,
+      "metadata": {"corridor": "thika-rd", "status": "planned"}
+    },
+    {
+      "stop_id": "nbo-f07",
+      "org_id": "nairobi-demo",
+      "name": "Githurai BRT Station",
+      "location": {"lat": -1.2070, "lon": 36.9000},
+      "category": "formal",
+      "modes": ["brt"],
+      "shelter": true,
+      "metadata": {"corridor": "thika-rd", "status": "planned"}
+    },
+    {
+      "stop_id": "nbo-f08",
+      "org_id": "nairobi-demo",
+      "name": "Cabanas BRT Station",
+      "location": {"lat": -1.3300, "lon": 36.8800},
+      "category": "formal",
+      "modes": ["brt"],
+      "shelter": true,
+      "metadata": {"corridor": "mombasa-rd", "status": "planned"}
+    },
+    {
+      "stop_id": "nbo-p01",
+      "org_id": "nairobi-demo",
+      "name": "Kencom Stage",
+      "location": {"lat": -1.2835, "lon": 36.8166},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "cbd", "terminus": true}
+    },
+    {
+      "stop_id": "nbo-p02",
+      "org_id": "nairobi-demo",
+      "name": "Odeon Stage",
+      "location": {"lat": -1.2813, "lon": 36.8199},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "cbd", "terminus": true}
+    },
+    {
+      "stop_id": "nbo-p03",
+      "org_id": "nairobi-demo",
+      "name": "Muthurwa Terminus",
+      "location": {"lat": -1.2830, "lon": 36.8385},
+      "category": "paratransit",
+      "modes": ["matatu", "minibus"],
+      "shelter": true,
+      "metadata": {"corridor": "cbd", "terminus": true}
+    },
+    {
+      "stop_id": "nbo-p04",
+      "org_id": "nairobi-demo",
+      "name": "Accra Rd Terminus",
+      "location": {"lat": -1.2840, "lon": 36.8270},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "cbd", "terminus": true}
+    },
+    {
+      "stop_id": "nbo-p05",
+      "org_id": "nairobi-demo",
+      "name": "Green Park Terminus",
+      "location": {"lat": -1.2990, "lon": 36.8155},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": true,
+      "metadata": {"corridor": "ngong-rd", "terminus": true}
+    },
+    {
+      "stop_id": "nbo-p06",
+      "org_id": "nairobi-demo",
+      "name": "Westlands Stage",
+      "location": {"lat": -1.2635, "lon": 36.8110},
+      "category": "paratransit",
+      "modes": ["matatu", "boda"],
+      "shelter": false,
+      "metadata": {"corridor": "waiyaki-way"}
+    },
+    {
+      "stop_id": "nbo-p07",
+      "org_id": "nairobi-demo",
+      "name": "Kibera Olympic Stage",
+      "location": {"lat": -1.3120, "lon": 36.7820},
+      "category": "paratransit",
+      "modes": ["matatu", "boda"],
+      "shelter": false,
+      "metadata": {"corridor": "ngong-rd"}
+    },
+    {
+      "stop_id": "nbo-p08",
+      "org_id": "nairobi-demo",
+      "name": "Eastleigh Terminus",
+      "location": {"lat": -1.2730, "lon": 36.8510},
+      "category": "paratransit",
+      "modes": ["matatu", "boda"],
+      "shelter": false,
+      "metadata": {"corridor": "outer-ring"}
+    },
+    {
+      "stop_id": "nbo-p09",
+      "org_id": "nairobi-demo",
+      "name": "Buruburu Stage",
+      "location": {"lat": -1.2870, "lon": 36.8760},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "jogoo-rd"}
+    },
+    {
+      "stop_id": "nbo-p10",
+      "org_id": "nairobi-demo",
+      "name": "Karen Stage",
+      "location": {"lat": -1.3190, "lon": 36.7075},
+      "category": "paratransit",
+      "modes": ["matatu", "boda"],
+      "shelter": false,
+      "metadata": {"corridor": "ngong-rd"}
+    },
+    {
+      "stop_id": "nbo-p11",
+      "org_id": "nairobi-demo",
+      "name": "Kasarani Stage",
+      "location": {"lat": -1.2190, "lon": 36.8970},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "thika-rd"}
+    },
+    {
+      "stop_id": "nbo-p12",
+      "org_id": "nairobi-demo",
+      "name": "Ruaka Stage",
+      "location": {"lat": -1.2060, "lon": 36.7840},
+      "category": "paratransit",
+      "modes": ["matatu", "boda"],
+      "shelter": false,
+      "metadata": {"corridor": "waiyaki-way"}
+    },
+    {
+      "stop_id": "nbo-p13",
+      "org_id": "nairobi-demo",
+      "name": "Rongai Stage",
+      "location": {"lat": -1.3950, "lon": 36.7480},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "langata-rd"}
+    },
+    {
+      "stop_id": "nbo-p14",
+      "org_id": "nairobi-demo",
+      "name": "Umoja Stage",
+      "location": {"lat": -1.2850, "lon": 36.9000},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "jogoo-rd"}
+    },
+    {
+      "stop_id": "nbo-p15",
+      "org_id": "nairobi-demo",
+      "name": "Dagoretti Corner",
+      "location": {"lat": -1.2960, "lon": 36.7410},
+      "category": "paratransit",
+      "modes": ["matatu", "boda"],
+      "shelter": false,
+      "metadata": {"corridor": "ngong-rd"}
+    },
+    {
+      "stop_id": "nbo-p16",
+      "org_id": "nairobi-demo",
+      "name": "Langata Stage",
+      "location": {"lat": -1.3460, "lon": 36.7560},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "langata-rd"}
+    },
+    {
+      "stop_id": "nbo-p17",
+      "org_id": "nairobi-demo",
+      "name": "South B Stage",
+      "location": {"lat": -1.3090, "lon": 36.8350},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "mombasa-rd"}
+    },
+    {
+      "stop_id": "nbo-p18",
+      "org_id": "nairobi-demo",
+      "name": "Mathare Stage",
+      "location": {"lat": -1.2570, "lon": 36.8570},
+      "category": "paratransit",
+      "modes": ["matatu", "boda"],
+      "shelter": false,
+      "metadata": {"corridor": "thika-rd"}
+    },
+    {
+      "stop_id": "nbo-p19",
+      "org_id": "nairobi-demo",
+      "name": "Ngong Town Stage",
+      "location": {"lat": -1.3610, "lon": 36.6570},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "ngong-rd"}
+    },
+    {
+      "stop_id": "nbo-p20",
+      "org_id": "nairobi-demo",
+      "name": "Githurai Stage",
+      "location": {"lat": -1.2060, "lon": 36.9020},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "thika-rd"}
+    },
+    {
+      "stop_id": "nbo-p21",
+      "org_id": "nairobi-demo",
+      "name": "Makadara Stage",
+      "location": {"lat": -1.2980, "lon": 36.8570},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "mombasa-rd"}
+    },
+    {
+      "stop_id": "nbo-p22",
+      "org_id": "nairobi-demo",
+      "name": "Embakasi Stage",
+      "location": {"lat": -1.3210, "lon": 36.8990},
+      "category": "paratransit",
+      "modes": ["matatu"],
+      "shelter": false,
+      "metadata": {"corridor": "mombasa-rd"}
+    }
+  ],
+  "routes": [
+    {
+      "route_id": "nbo-r01",
+      "org_id": "nairobi-demo",
+      "name": "Nairobi Commuter Rail: Syokimau–Central",
+      "category": "formal",
+      "mode": "rail",
+      "stop_ids": ["nbo-f01", "nbo-f04", "nbo-f03", "nbo-f02"],
+      "headway_minutes": 30.0,
+      "fare_usd": 0.5,
+      "metadata": {"corridor": "mombasa-rd", "status": "operational"}
+    },
+    {
+      "route_id": "nbo-r02",
+      "org_id": "nairobi-demo",
+      "name": "NAMATA BRT Line 2 (planned)",
+      "category": "formal",
+      "mode": "brt",
+      "stop_ids": ["nbo-f07", "nbo-f06", "nbo-f05"],
+      "headway_minutes": 5.0,
+      "fare_usd": 0.8,
+      "metadata": {"corridor": "thika-rd", "status": "planned"}
+    },
+    {
+      "route_id": "nbo-r03",
+      "org_id": "nairobi-demo",
+      "name": "Matatu Route 33: CBD–Ngong",
+      "category": "paratransit",
+      "mode": "matatu",
+      "stop_ids": ["nbo-p01", "nbo-p05", "nbo-p15", "nbo-p19"],
+      "headway_minutes": 7.0,
+      "fare_usd": 0.7,
+      "metadata": {"corridor": "ngong-rd"}
+    },
+    {
+      "route_id": "nbo-r04",
+      "org_id": "nairobi-demo",
+      "name": "Matatu Route 9: CBD–Umoja",
+      "category": "paratransit",
+      "mode": "matatu",
+      "stop_ids": ["nbo-p03", "nbo-p17", "nbo-p09", "nbo-p14"],
+      "headway_minutes": 5.0,
+      "fare_usd": 0.5,
+      "metadata": {"corridor": "jogoo-rd"}
+    },
+    {
+      "route_id": "nbo-r05",
+      "org_id": "nairobi-demo",
+      "name": "Matatu Route 6: CBD–Githurai",
+      "category": "paratransit",
+      "mode": "matatu",
+      "stop_ids": ["nbo-p02", "nbo-p18", "nbo-p11", "nbo-p20"],
+      "headway_minutes": 4.0,
+      "fare_usd": 0.6,
+      "metadata": {"corridor": "thika-rd"}
+    },
+    {
+      "route_id": "nbo-r06",
+      "org_id": "nairobi-demo",
+      "name": "Matatu Route 32: CBD–Embakasi",
+      "category": "paratransit",
+      "mode": "matatu",
+      "stop_ids": ["nbo-p04", "nbo-p21", "nbo-p22"],
+      "headway_minutes": 6.0,
+      "fare_usd": 0.5,
+      "metadata": {"corridor": "mombasa-rd"}
+    },
+    {
+      "route_id": "nbo-r07",
+      "org_id": "nairobi-demo",
+      "name": "Matatu Route 23: CBD–Ruaka",
+      "category": "paratransit",
+      "mode": "matatu",
+      "stop_ids": ["nbo-p01", "nbo-p06", "nbo-p12"],
+      "headway_minutes": 8.0,
+      "fare_usd": 0.8,
+      "metadata": {"corridor": "waiyaki-way"}
+    },
+    {
+      "route_id": "nbo-r08",
+      "org_id": "nairobi-demo",
+      "name": "Matatu Route 111: CBD–Karen via Kibera",
+      "category": "paratransit",
+      "mode": "matatu",
+      "stop_ids": ["nbo-p05", "nbo-p07", "nbo-p16", "nbo-p10"],
+      "headway_minutes": 10.0,
+      "fare_usd": 0.7,
+      "metadata": {"corridor": "langata-rd"}
+    }
+  ]
+}

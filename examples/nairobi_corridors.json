@@ -1,0 +1,110 @@
+{
+  "org_id": "nairobi-demo",
+  "segments": [
+    {
+      "segment_id": "nbo-c01",
+      "org_id": "nairobi-demo",
+      "name": "Thika Road (Superhighway): CBD–Roysambu",
+      "path": [
+        {"lat": -1.2830, "lon": 36.8240},
+        {"lat": -1.2630, "lon": 36.8450},
+        {"lat": -1.2200, "lon": 36.8880}
+      ],
+      "lanes": 4,
+      "capacity_vph": 3600,
+      "free_flow_speed_kmh": 55.0,
+      "demand_vph": 3200,
+      "metadata": {"corridor": "thika-rd"}
+    },
+    {
+      "segment_id": "nbo-c02",
+      "org_id": "nairobi-demo",
+      "name": "Mombasa Road: CBD–Imara Daima",
+      "path": [
+        {"lat": -1.2990, "lon": 36.8400},
+        {"lat": -1.3220, "lon": 36.8620},
+        {"lat": -1.3490, "lon": 36.8840}
+      ],
+      "lanes": 4,
+      "capacity_vph": 3600,
+      "free_flow_speed_kmh": 55.0,
+      "demand_vph": 3400,
+      "metadata": {"corridor": "mombasa-rd"}
+    },
+    {
+      "segment_id": "nbo-c03",
+      "org_id": "nairobi-demo",
+      "name": "Ngong Road: CBD–Karen",
+      "path": [
+        {"lat": -1.3000, "lon": 36.8155},
+        {"lat": -1.2960, "lon": 36.7410},
+        {"lat": -1.3190, "lon": 36.7060}
+      ],
+      "lanes": 2,
+      "capacity_vph": 1600,
+      "free_flow_speed_kmh": 45.0,
+      "demand_vph": 2100,
+      "metadata": {"corridor": "ngong-rd"}
+    },
+    {
+      "segment_id": "nbo-c04",
+      "org_id": "nairobi-demo",
+      "name": "Jogoo Road: Muthurwa–Umoja",
+      "path": [
+        {"lat": -1.2830, "lon": 36.8385},
+        {"lat": -1.2870, "lon": 36.8760},
+        {"lat": -1.2870, "lon": 36.8980}
+      ],
+      "lanes": 3,
+      "capacity_vph": 2400,
+      "free_flow_speed_kmh": 40.0,
+      "demand_vph": 2600,
+      "metadata": {"corridor": "jogoo-rd"}
+    },
+    {
+      "segment_id": "nbo-c05",
+      "org_id": "nairobi-demo",
+      "name": "Waiyaki Way: CBD–Westlands–Kangemi",
+      "path": [
+        {"lat": -1.2835, "lon": 36.8166},
+        {"lat": -1.2635, "lon": 36.8110},
+        {"lat": -1.2660, "lon": 36.7450}
+      ],
+      "lanes": 3,
+      "capacity_vph": 2400,
+      "free_flow_speed_kmh": 50.0,
+      "demand_vph": 2200,
+      "metadata": {"corridor": "waiyaki-way"}
+    },
+    {
+      "segment_id": "nbo-c06",
+      "org_id": "nairobi-demo",
+      "name": "Outer Ring Road: Eastleigh–Embakasi",
+      "path": [
+        {"lat": -1.2730, "lon": 36.8490},
+        {"lat": -1.2950, "lon": 36.8780},
+        {"lat": -1.3220, "lon": 36.8980}
+      ],
+      "lanes": 2,
+      "capacity_vph": 1800,
+      "free_flow_speed_kmh": 45.0,
+      "demand_vph": 1400,
+      "metadata": {"corridor": "outer-ring"}
+    },
+    {
+      "segment_id": "nbo-c07",
+      "org_id": "nairobi-demo",
+      "name": "Langata Road: Langata–Karen",
+      "path": [
+        {"lat": -1.3470, "lon": 36.7550},
+        {"lat": -1.3300, "lon": 36.7300},
+        {"lat": -1.3190, "lon": 36.7060}
+      ],
+      "lanes": 2,
+      "capacity_vph": 1600,
+      "free_flow_speed_kmh": 45.0,
+      "demand_vph": 1500,
+      "metadata": {"corridor": "langata-rd"}
+    }
+  ]
+}

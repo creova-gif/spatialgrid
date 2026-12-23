@@ -42,6 +42,13 @@ def test_create_mcp_server_registers_tools() -> None:
         "ingest_geojson",
         "list_facilities",
         "remove_facility",
+        "ingest_transit_network",
+        "list_transit_stops",
+        "list_transit_routes",
+        "transit_coverage",
+        "interchange_analysis",
+        "corridor_congestion",
+        "optimize_siting",
     }
 
 

@@ -7,7 +7,7 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
-from spatialgrid.models import Facility
+from spatialgrid.models import Facility, TransitRoute, TransitStop
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS facilities (
@@ -18,6 +18,22 @@ CREATE TABLE IF NOT EXISTS facilities (
     PRIMARY KEY (org_id, facility_id)
 );
 CREATE INDEX IF NOT EXISTS idx_facilities_org ON facilities (org_id);
+CREATE TABLE IF NOT EXISTS transit_stops (
+    org_id TEXT NOT NULL,
+    stop_id TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (org_id, stop_id)
+);
+CREATE INDEX IF NOT EXISTS idx_transit_stops_org ON transit_stops (org_id);
+CREATE TABLE IF NOT EXISTS transit_routes (
+    org_id TEXT NOT NULL,
+    route_id TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (org_id, route_id)
+);
+CREATE INDEX IF NOT EXISTS idx_transit_routes_org ON transit_routes (org_id);
 """
 
 
@@ -89,3 +105,70 @@ class SQLiteFacilityStore:
             )
             rows = cur.fetchall()
         return {str(row[0]): int(row[1]) for row in rows}
+
+    def upsert_transit_network(
+        self,
+        stops: list[TransitStop],
+        routes: list[TransitRoute],
+    ) -> tuple[int, int]:
+        """Transactionally upsert transit stops and routes into SQLite."""
+        if not stops and not routes:
+            return 0, 0
+
+        updated_at = datetime.now(UTC).isoformat()
+        with self._lock, self._conn:
+            if stops:
+                self._conn.executemany(
+                    """
+                    INSERT INTO transit_stops (org_id, stop_id, payload_json, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(org_id, stop_id) DO UPDATE SET
+                        payload_json = excluded.payload_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    [(s.org_id, s.stop_id, s.model_dump_json(), updated_at) for s in stops],
+                )
+            if routes:
+                self._conn.executemany(
+                    """
+                    INSERT INTO transit_routes (org_id, route_id, payload_json, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(org_id, route_id) DO UPDATE SET
+                        payload_json = excluded.payload_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    [
+                        (r.org_id, r.route_id, r.model_dump_json(), updated_at)
+                        for r in routes
+                    ],
+                )
+        return len(stops), len(routes)
+
+    def load_all_transit(self) -> tuple[list[TransitStop], list[TransitRoute]]:
+        """Load and validate all persisted transit stops and routes from SQLite."""
+        with self._lock:
+            stop_rows = self._conn.execute(
+                "SELECT payload_json FROM transit_stops ORDER BY org_id, stop_id"
+            ).fetchall()
+            route_rows = self._conn.execute(
+                "SELECT payload_json FROM transit_routes ORDER BY org_id, route_id"
+            ).fetchall()
+        stops = [TransitStop.model_validate_json(row[0]) for row in stop_rows]
+        routes = [TransitRoute.model_validate_json(row[0]) for row in route_rows]
+        return stops, routes
+
+    def transit_counts_by_org(self) -> dict[str, dict[str, int]]:
+        """Return persisted transit stop/route counts keyed by org_id."""
+        with self._lock:
+            stop_rows = self._conn.execute(
+                "SELECT org_id, COUNT(*) FROM transit_stops GROUP BY org_id"
+            ).fetchall()
+            route_rows = self._conn.execute(
+                "SELECT org_id, COUNT(*) FROM transit_routes GROUP BY org_id"
+            ).fetchall()
+        counts: dict[str, dict[str, int]] = {}
+        for org_id, n in stop_rows:
+            counts.setdefault(str(org_id), {"stops": 0, "routes": 0})["stops"] = int(n)
+        for org_id, n in route_rows:
+            counts.setdefault(str(org_id), {"stops": 0, "routes": 0})["routes"] = int(n)
+        return counts

@@ -14,3 +14,19 @@
 ## Wave 3: Launch & Design Partner Validation
 - [x] Publish clean `README.md` with reproducible benchmark numbers
 - [ ] Run first external design-partner or open-source release
+
+## Wave 4: African-City Mobility Domain (ADR-004)
+- [x] `TransitIndex` (`index/transit_index.py`) — per-org STRtree over formal + paratransit stops with tenant isolation
+- [x] `ingest_transit_network` tool + SQLite persistence for stops/routes
+- [x] `transit_coverage` — demand-vs-stop coverage with formal/paratransit split
+- [x] `interchange_analysis` — formal↔paratransit transfer-gap quantification
+- [x] `corridor_congestion` — BPR volume-delay model, v/c ratios, LOS A–F (`solver/traffic.py`)
+- [x] `optimize_siting` — greedy maximal-covering siting for new stops/depots (`solver/siting.py`)
+- [x] Nairobi example datasets + `examples/MANIFEST.yaml` IP provenance register (SHA-256)
+- [x] `spatialgrid transit-demo` CLI + `--transit-network` flag on `serve`/`serve-http`
+- [x] Benchmark extended 20 → 30 queries (7 categories), test suite +23 transit tests
+- [x] ADR-004, `docs/research/AFRICAN_MOBILITY_BRIEF.md`, moat register gate updates
+- [ ] Authorized real paratransit dataset acquisition (DigitalMatatus/partner survey) → proprietary_resources `M3`
+- [ ] Design-partner pilot with real workload data → process_power `M4`
+- [ ] GTFS adapter on top of `ingest_transit_network` (optional interop path)
+- [ ] Network-distance (non-Haversine) walking impedance for coverage tools

@@ -10,7 +10,7 @@ import uuid
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from threading import Lock
+from threading import Lock, Semaphore
 from typing import Any
 
 import anyio
@@ -35,14 +35,30 @@ from spatialgrid.exceptions import (
     SpatialGridError,
     TenantIsolationError,
 )
-from spatialgrid.index import SpatialIndex
-from spatialgrid.mcp_tools import tool_ingest_geojson, tool_list_facilities, tool_remove_facility
+from spatialgrid.index import SpatialIndex, TransitIndex
+from spatialgrid.mcp_tools import (
+    tool_ingest_geojson,
+    tool_ingest_transit_network,
+    tool_list_facilities,
+    tool_list_transit_routes,
+    tool_list_transit_stops,
+    tool_remove_facility,
+)
 from spatialgrid.models import (
+    CorridorCongestionRequest,
     CoverageGapRequest,
+    InterchangeAnalysisRequest,
     NearestFacilitiesRequest,
     OptimizeDispatchRequest,
+    OptimizeSitingRequest,
+    TransitCoverageRequest,
 )
-from spatialgrid.solver import optimize_dispatch, routes_to_geojson
+from spatialgrid.solver import (
+    corridor_congestion,
+    optimize_dispatch,
+    optimize_siting,
+    routes_to_geojson,
+)
 
 logger = logging.getLogger("spatialgrid.api")
 
@@ -86,13 +102,25 @@ class _SlidingWindowRateLimiter:
         now = time.monotonic()
         cutoff = now - self._window_seconds
         with self._lock:
+            stale_keys: list[str] = []
+            for bucket_key, queue in self._buckets.items():
+                while queue and queue[0] <= cutoff:
+                    queue.popleft()
+                if not queue:
+                    stale_keys.append(bucket_key)
+            for stale_key in stale_keys:
+                del self._buckets[stale_key]
+
             timestamps = self._buckets[key]
-            while timestamps and timestamps[0] <= cutoff:
-                timestamps.popleft()
             if len(timestamps) >= self._limit:
                 return False
             timestamps.append(now)
             return True
+
+    def tracked_keys_count(self) -> int:
+        """Return the number of keys currently tracked in the rate-limiter buckets."""
+        with self._lock:
+            return len(self._buckets)
 
 
 def _authenticate_request(
@@ -205,6 +233,7 @@ def _check_org_match(authed_org: str | None, target_org: str | None) -> JSONResp
 
 def create_http_app(
     index: SpatialIndex | None = None,
+    transit_index: TransitIndex | None = None,
     api_keys: dict[str, str] | None = None,
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
     on_shutdown: Callable[[], None] | None = None,
@@ -213,11 +242,17 @@ def create_http_app(
 ) -> Starlette:
     """Create the SpatialGrid Starlette HTTP API application."""
     active_index = index if index is not None else SpatialIndex()
+    active_transit = transit_index if transit_index is not None else TransitIndex()
     metrics = MetricsRegistry()
     rate_limiter = (
         _SlidingWindowRateLimiter(rate_limit_rpm) if rate_limit_rpm is not None else None
     )
-    solve_limiter = anyio.CapacityLimiter(max_concurrent_solves)
+    # threading.Semaphore (not anyio.CapacityLimiter): a CapacityLimiter binds to
+    # the first event loop that touches it and is not safe across loops, which
+    # deadlocks when the same app is served by more than one loop (e.g. starlette
+    # TestClient's per-request BlockingPortal). A semaphore acquired inside the
+    # worker thread keeps the bound identical and is loop-agnostic.
+    solve_limiter = Semaphore(max_concurrent_solves)
 
     @asynccontextmanager
     async def lifespan(_app: Starlette) -> AsyncIterator[None]:
@@ -341,7 +376,7 @@ def create_http_app(
     def _v1_post(
         handler: Callable[[dict[str, Any], Request], JSONResponse],
         *,
-        limiter: anyio.CapacityLimiter | None = None,
+        limiter: Semaphore | None = None,
     ) -> Callable[[Request], Awaitable[JSONResponse]]:
         async def _inner(request: Request, authed_org: str | None) -> JSONResponse:
             payload, parse_err = await _parse_json_body(request, max_body_bytes=max_body_bytes)
@@ -355,13 +390,14 @@ def create_http_app(
                 if mismatch is not None:
                     return mismatch
 
+            def _run() -> JSONResponse:
+                if limiter is None:
+                    return handler(payload, request)
+                with limiter:
+                    return handler(payload, request)
+
             try:
-                return await anyio.to_thread.run_sync(
-                    handler,
-                    payload,
-                    request,
-                    limiter=limiter,
-                )
+                return await anyio.to_thread.run_sync(_run)
             except (ValidationError, SpatialGridError) as exc:
                 return _error_response(exc)
 
@@ -464,6 +500,89 @@ def create_http_app(
         ]
         return JSONResponse({"org_id": org_id, "cells": cells}, status_code=200)
 
+    def _handle_transit_ingest(payload: dict[str, Any], _request: Request) -> JSONResponse:
+        org_id = payload.get("org_id")
+        if not isinstance(org_id, str) or not org_id:
+            return JSONResponse(
+                {"error": "Missing required field 'org_id'."}, status_code=400
+            )
+        stops = payload.get("stops")
+        routes = payload.get("routes")
+        if not isinstance(stops, list):
+            return JSONResponse(
+                {"error": "Missing required field 'stops' (list)."}, status_code=400
+            )
+        if routes is not None and not isinstance(routes, list):
+            return JSONResponse(
+                {"error": "Field 'routes' must be a list when provided."}, status_code=400
+            )
+        result = tool_ingest_transit_network(
+            active_transit, org_id=org_id, stops=stops, routes=routes
+        )
+        return JSONResponse(result, status_code=200)
+
+    async def _handle_list_transit_stops(
+        request: Request, authed_org: str | None
+    ) -> JSONResponse:
+        org_id = request.query_params.get("org_id") or authed_org
+        if not org_id:
+            return JSONResponse(
+                {"error": "Missing required query parameter 'org_id'."},
+                status_code=400,
+            )
+        mismatch = _check_org_match(authed_org, org_id)
+        if mismatch is not None:
+            return mismatch
+        category = request.query_params.get("category")
+        if category not in (None, "formal", "paratransit"):
+            return JSONResponse(
+                {"error": "Query parameter 'category' must be 'formal' or 'paratransit'."},
+                status_code=400,
+            )
+        result = tool_list_transit_stops(
+            active_transit,
+            org_id=org_id,
+            category=category,  # type: ignore[arg-type]
+        )
+        return JSONResponse(result, status_code=200)
+
+    async def _handle_list_transit_routes(
+        request: Request, authed_org: str | None
+    ) -> JSONResponse:
+        org_id = request.query_params.get("org_id") or authed_org
+        if not org_id:
+            return JSONResponse(
+                {"error": "Missing required query parameter 'org_id'."},
+                status_code=400,
+            )
+        mismatch = _check_org_match(authed_org, org_id)
+        if mismatch is not None:
+            return mismatch
+        result = tool_list_transit_routes(active_transit, org_id=org_id)
+        return JSONResponse(result, status_code=200)
+
+    def _handle_transit_coverage(payload: dict[str, Any], _request: Request) -> JSONResponse:
+        req = TransitCoverageRequest.model_validate(payload)
+        result = active_transit.transit_coverage(req)
+        return JSONResponse(result.model_dump(), status_code=200)
+
+    def _handle_interchanges(payload: dict[str, Any], _request: Request) -> JSONResponse:
+        req = InterchangeAnalysisRequest.model_validate(payload)
+        result = active_transit.interchange_analysis(req)
+        return JSONResponse(result.model_dump(), status_code=200)
+
+    def _handle_corridor_congestion(
+        payload: dict[str, Any], _request: Request
+    ) -> JSONResponse:
+        req = CorridorCongestionRequest.model_validate(payload)
+        result = corridor_congestion(req)
+        return JSONResponse(result.model_dump(), status_code=200)
+
+    def _handle_optimize_siting(payload: dict[str, Any], _request: Request) -> JSONResponse:
+        req = OptimizeSitingRequest.model_validate(payload)
+        result = optimize_siting(req)
+        return JSONResponse(result.model_dump(), status_code=200)
+
     routes = [
         Route("/", root_redirect, methods=["GET"]),
         Route("/healthz", healthz, methods=["GET"]),
@@ -484,6 +603,37 @@ def create_http_app(
         Route(
             "/v1/dispatch/optimize",
             _v1_post(_handle_optimize_dispatch, limiter=solve_limiter),
+            methods=["POST"],
+        ),
+        Route(
+            "/v1/transit/stops",
+            _with_observability(_handle_list_transit_stops),
+            methods=["GET"],
+        ),
+        Route(
+            "/v1/transit/routes",
+            _with_observability(_handle_list_transit_routes),
+            methods=["GET"],
+        ),
+        Route("/v1/transit/ingest", _v1_post(_handle_transit_ingest), methods=["POST"]),
+        Route(
+            "/v1/transit/coverage",
+            _v1_post(_handle_transit_coverage),
+            methods=["POST"],
+        ),
+        Route(
+            "/v1/transit/interchanges",
+            _v1_post(_handle_interchanges),
+            methods=["POST"],
+        ),
+        Route(
+            "/v1/corridors/congestion",
+            _v1_post(_handle_corridor_congestion),
+            methods=["POST"],
+        ),
+        Route(
+            "/v1/siting/optimize",
+            _v1_post(_handle_optimize_siting, limiter=solve_limiter),
             methods=["POST"],
         ),
     ]

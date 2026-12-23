@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +12,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from spatialgrid.api import create_http_app
+from spatialgrid.api.app import _SlidingWindowRateLimiter
 from spatialgrid.cli import _load_api_keys_from_env
 from spatialgrid.index import SpatialIndex, generate_synthetic_facilities, load_facilities_geojson
 
@@ -371,6 +374,7 @@ def test_workspace_html_and_example_geojson() -> None:
         "Nearest Facilities",
         "Run Coverage Gap",
         "Run Sample Dispatch (GeoJSON)",
+        "H3 Summary",
         "Ingest GeoJSON",
     ):
         assert control_label in ws_resp.text
@@ -450,3 +454,85 @@ def test_security_headers_and_openapi_spec() -> None:
     spec = spec_resp.json()
     assert spec.get("openapi") == "3.1.0"
     assert "/v1/dispatch/optimize" in spec.get("paths", {})
+
+
+def test_rate_limiter_prunes_stale_keys() -> None:
+    limiter = _SlidingWindowRateLimiter(limit_rpm=2, window_seconds=0.05)
+    assert limiter.allow("ephemeral-a") is True
+    assert limiter.allow("ephemeral-b") is True
+    assert limiter.tracked_keys_count() == 2
+
+    time.sleep(0.06)
+    assert limiter.allow("active-key") is True
+    assert limiter.tracked_keys_count() == 1
+
+
+def test_concurrent_api_requests_stress() -> None:
+    index = SpatialIndex()
+    facilities = generate_synthetic_facilities("stress-org", count=5, seed=42)
+    index.add_facilities(facilities)
+    depot_id = facilities[0].facility_id
+    # One shared app keeps the solve semaphore shared across all requests.
+    # Each request gets its own BlockingPortal/event loop under starlette's
+    # TestClient, and one client per thread keeps calls deterministic.
+    app = create_http_app(index=index, max_concurrent_solves=4)
+
+    stops = [
+        {
+            "demand_id": "s-1",
+            "org_id": "stress-org",
+            "location": {"lat": 41.885, "lon": -87.635},
+            "demand_units": 10,
+            "priority": 1,
+        },
+        {
+            "demand_id": "s-2",
+            "org_id": "stress-org",
+            "location": {"lat": 41.895, "lon": -87.645},
+            "demand_units": 12,
+            "priority": 2,
+        },
+    ]
+
+    def _run_healthz() -> int:
+        with TestClient(app) as client:
+            return client.get("/healthz").status_code
+
+    def _run_nearest() -> int:
+        with TestClient(app) as client:
+            resp = client.post(
+                "/v1/facilities/nearest",
+                json={
+                    "org_id": "stress-org",
+                    "origin": {"lat": 41.8781, "lon": -87.6298},
+                    "limit": 2,
+                },
+            )
+        return resp.status_code
+
+    def _run_optimize() -> tuple[int, bool]:
+        with TestClient(app) as client:
+            resp = client.post(
+                "/v1/dispatch/optimize",
+                json={
+                    "org_id": "stress-org",
+                    "depot_facility_id": depot_id,
+                    "vehicles": [{"vehicle_id": "veh-1", "capacity": 40}],
+                    "stops": stops,
+                    "time_limit_seconds": 5,
+                },
+            )
+        valid = bool(resp.json().get("geometrically_valid")) if resp.status_code == 200 else False
+        return resp.status_code, valid
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        health_futs = [pool.submit(_run_healthz) for _ in range(8)]
+        nearest_futs = [pool.submit(_run_nearest) for _ in range(8)]
+        opt_futs = [pool.submit(_run_optimize) for _ in range(8)]
+
+        assert all(fut.result() == 200 for fut in health_futs)
+        assert all(fut.result() == 200 for fut in nearest_futs)
+        for fut in opt_futs:
+            status, valid = fut.result()
+            assert status == 200
+            assert valid is True

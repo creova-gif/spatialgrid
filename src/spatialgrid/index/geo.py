@@ -9,7 +9,7 @@ import h3
 from pydantic import ValidationError
 
 from spatialgrid.exceptions import InvalidGeometryError
-from spatialgrid.models import Facility, GeoPoint
+from spatialgrid.models import DemandNode, Facility, GeoPoint, TransitRoute, TransitStop
 
 DEFAULT_H3_RESOLUTION = 7
 _DEFAULT_CENTER = GeoPoint(lat=41.8781, lon=-87.6298)
@@ -126,6 +126,65 @@ def load_facilities_geojson(payload: dict[str, Any], default_org_id: str) -> lis
     return facilities
 
 
+def load_demand_nodes_geojson(payload: dict[str, Any], default_org_id: str) -> list[DemandNode]:
+    """Parse a GeoJSON FeatureCollection of Point features into DemandNode models."""
+    if not isinstance(payload, dict) or payload.get("type") != "FeatureCollection":
+        raise InvalidGeometryError("GeoJSON payload must be a FeatureCollection.")
+
+    features = payload.get("features")
+    if not isinstance(features, list):
+        raise InvalidGeometryError("GeoJSON FeatureCollection must contain a 'features' list.")
+
+    nodes: list[DemandNode] = []
+    for idx, feature in enumerate(features):
+        if not isinstance(feature, dict) or feature.get("type") != "Feature":
+            raise InvalidGeometryError(f"Item at index {idx} must be a GeoJSON Feature.")
+
+        location = _parse_point_coordinates(feature.get("geometry"), idx)
+
+        raw_props = feature.get("properties")
+        if raw_props is None:
+            props: dict[str, Any] = {}
+        elif isinstance(raw_props, dict):
+            props = raw_props
+        else:
+            raise InvalidGeometryError(f"Feature at index {idx} properties must be a mapping.")
+
+        raw_id = feature.get("id") if feature.get("id") is not None else props.get("demand_id")
+        if raw_id is None or not str(raw_id).strip():
+            raise InvalidGeometryError(
+                f"Feature at index {idx} must define 'id' or 'properties.demand_id'."
+            )
+        demand_id = str(raw_id)
+
+        raw_org = props.get("org_id")
+        org_id = str(raw_org) if raw_org is not None and str(raw_org).strip() else default_org_id
+
+        raw_metadata = props.get("metadata")
+        metadata = dict(raw_metadata) if isinstance(raw_metadata, dict) else {}
+        raw_name = props.get("name")
+        if raw_name is not None:
+            metadata.setdefault("name", str(raw_name))
+
+        try:
+            nodes.append(
+                DemandNode(
+                    demand_id=demand_id,
+                    org_id=org_id,
+                    location=location,
+                    demand_units=int(props.get("demand_units", 0)),
+                    priority=int(props.get("priority", 1)),
+                    metadata=metadata,
+                )
+            )
+        except (ValidationError, TypeError, ValueError) as exc:
+            raise InvalidGeometryError(
+                f"Feature at index {idx} has invalid demand node attributes: {exc}"
+            ) from exc
+
+    return nodes
+
+
 def generate_synthetic_facilities(
     org_id: str,
     count: int = 25,
@@ -165,3 +224,75 @@ def generate_synthetic_facilities(
         )
 
     return facilities
+
+
+_PARATRANSIT_MODES = ("matatu", "minibus", "boda")
+_FORMAL_MODES = ("brt", "rail")
+
+
+def generate_synthetic_transit_network(
+    org_id: str,
+    stop_count: int = 18,
+    route_count: int = 4,
+    seed: int = 42,
+    center: GeoPoint | None = None,
+) -> tuple[list[TransitStop], list[TransitRoute]]:
+    """Generate a deterministic synthetic mixed formal/paratransit network.
+
+    Roughly every third stop is formal (BRT/rail); the remainder are paratransit
+    stages. Routes chain stops in index order so corridors are geographically
+    coherent within the synthetic cluster.
+    """
+    if stop_count < route_count * 2:
+        raise ValueError("stop_count must be >= 2 * route_count.")
+
+    origin = center or _DEFAULT_CENTER
+    rng = random.Random(seed)
+
+    stops: list[TransitStop] = []
+    for i in range(stop_count):
+        dlat = rng.uniform(-0.12, 0.12)
+        dlon = rng.uniform(-0.15, 0.15)
+        location = GeoPoint(
+            lat=round(max(-90.0, min(90.0, origin.lat + dlat)), 6),
+            lon=round(max(-180.0, min(180.0, origin.lon + dlon)), 6),
+        )
+        formal = (i % 3) == 0
+        stops.append(
+            TransitStop(
+                stop_id=f"{org_id}-stop-{i:03d}",
+                org_id=org_id,
+                name=f"Synthetic Stop {i:03d}",
+                location=location,
+                category="formal" if formal else "paratransit",
+                modes=[_FORMAL_MODES[i % len(_FORMAL_MODES)]]
+                if formal
+                else [_PARATRANSIT_MODES[i % len(_PARATRANSIT_MODES)]],
+                shelter=formal,
+                h3_index=point_to_h3(location),
+                metadata={"synthetic": True, "seed": seed},
+            )
+        )
+
+    routes: list[TransitRoute] = []
+    window = max(2, stop_count // route_count)
+    for r in range(route_count):
+        start = r * window
+        route_stops = stops[start : start + window]
+        formal = (r % 3) == 0
+        routes.append(
+            TransitRoute(
+                route_id=f"{org_id}-route-{r:02d}",
+                org_id=org_id,
+                name=f"Synthetic Route {r:02d}",
+                category="formal" if formal else "paratransit",
+                mode=_FORMAL_MODES[r % len(_FORMAL_MODES)]
+                if formal
+                else _PARATRANSIT_MODES[r % len(_PARATRANSIT_MODES)],
+                stop_ids=[s.stop_id for s in route_stops],
+                headway_minutes=5.0 if formal else float(2 + (r % 4)),
+                metadata={"synthetic": True, "seed": seed},
+            )
+        )
+
+    return stops, routes

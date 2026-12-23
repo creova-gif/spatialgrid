@@ -1,4 +1,4 @@
-"""Unit tests for the SpatialGrid 20-query benchmark suite."""
+"""Unit tests for the SpatialGrid 30-query benchmark suite."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from spatialgrid.benchmarks import format_benchmark_markdown, run_benchmark_suit
 def test_benchmark_suite_metrics_and_determinism() -> None:
     summary = run_benchmark_suite(seed=42)
 
-    assert summary.total_queries == 20
-    assert len(summary.cases) == 20
+    assert summary.total_queries == 30
+    assert len(summary.cases) == 30
     assert summary.spatialgrid_geometric_validity_pct == 100.0
     assert summary.baseline_geometric_validity_pct < summary.spatialgrid_geometric_validity_pct
     assert summary.p95_latency_ms < 500.0
@@ -20,6 +20,10 @@ def test_benchmark_suite_metrics_and_determinism() -> None:
     assert categories.count("nearest_facilities") == 7
     assert categories.count("coverage_gap") == 6
     assert categories.count("optimize_dispatch") == 7
+    assert categories.count("transit_coverage") == 3
+    assert categories.count("interchange_analysis") == 2
+    assert categories.count("corridor_congestion") == 3
+    assert categories.count("optimize_siting") == 2
 
     summary_repeat = run_benchmark_suite(seed=42)
     assert [c.spatialgrid_valid for c in summary.cases] == [

@@ -1,0 +1,73 @@
+# Dataset Provenance & IP Register — SpatialGrid examples/
+# Every dataset MUST carry honest provenance. Never relabel synthetic data as observed.
+
+register_version: 1
+last_updated: "2026-12-22"
+
+datasets:
+  - file: "nairobi_transit_network.json"
+    version: "1.0.0"
+    description: >
+      Nairobi transit network: commuter rail stations, planned NAMATA BRT stops,
+      and a representative paratransit (matatu/boda) stop & route layer across
+      major corridors (Thika Rd, Mombasa Rd, Ngong Rd, Jogoo Rd, Waiyaki Way,
+      Outer Ring, Langata Rd).
+    sha256: "d0f836b0bc958de0f3437a76399ff67688bb3c05d228c5bd2ef42916ff65b1fd"
+    provenance:
+      geometry_basis: "Real named locations; coordinates approximate public map positions."
+      attributes_basis: "SYNTHETIC — headways, fares, categories are illustrative estimates, not observed operations."
+      status_flags: "BRT stops/routes carry metadata.status=planned; rail operational."
+      derived_from: []
+      license: "MIT (generated artifact, no third-party data embedded)"
+      suitable_for: "Demos, development fixtures, benchmark geometry."
+      NOT_suitable_for: "Operational planning, published research figures, any claim of observed Nairobi service."
+    planned_upgrade_path: >
+      Replace with DigitalTransport4Africa GTFS for Nairobi (CC-BY) once
+      licensing attribution is wired into ingest; keep this file as the
+      synthetic fallback fixture.
+
+  - file: "nairobi_demand.geojson"
+    version: "1.0.0"
+    description: >
+      Neighborhood-level demand centroids for Nairobi. demand_units are
+      SYNTHETIC population-proxy estimates (thousands-scale), not census figures.
+    sha256: "cdf41c21adf77b9aaff2a9146a678ab1ea681aa99064b9d59c3fb834dd169174"
+    provenance:
+      geometry_basis: "Real named neighborhoods; centroids approximate."
+      attributes_basis: "SYNTHETIC demand magnitudes ordered by known density patterns."
+      derived_from: []
+      license: "MIT (generated artifact)"
+      NOT_suitable_for: "Population/density claims, equity analysis, funding proposals."
+    planned_upgrade_path: >
+      Anchor to WorldPop 100m rasters or KNBS 2019 census ward aggregates
+      when a license-clean pipeline lands.
+
+  - file: "nairobi_corridors.json"
+    version: "1.0.0"
+    description: >
+      Road corridor segments for BPR congestion modeling on Nairobi's main
+      arterials. demand_vph values are SYNTHETIC plausibility estimates.
+    sha256: "646d1d176d22f326e2d30797b96d6952ddfba1c868657e64eb8b6b454085c07a"
+    provenance:
+      geometry_basis: "Real corridors; simplified 2–3 vertex polylines."
+      attributes_basis: "SYNTHETIC — lanes/capacity/demand are estimates."
+      derived_from: []
+      license: "MIT (generated artifact)"
+      NOT_suitable_for: "Published congestion statistics or traffic engineering."
+    planned_upgrade_path: >
+      Calibrate demand_vph from count surveys or probe-vehicle feeds when
+      a design partner provides authorized data.
+
+  - file: "chicago_facilities.geojson"
+    version: "1.0.0"
+    description: "Synthetic Chicago-area logistics facilities demo fixture."
+    sha256: "0ba48443d098006bf85352be9c1bf152cbd5e36ff5be387a61d62f13f4f88d76"
+    provenance:
+      geometry_basis: "Synthetic points around Chicago."
+      attributes_basis: "SYNTHETIC."
+      derived_from: []
+      license: "MIT (generated artifact)"
+
+policy:
+  data_rights: "No customer or third-party restricted data in this register."
+  labeling: "SYNTHETIC must appear in provenance.attributes_basis unless every row is traceable to a licensed source."

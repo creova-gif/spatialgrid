@@ -7,13 +7,22 @@ from typing import Any
 from pydantic import BaseModel
 
 from spatialgrid.models import (
+    CorridorCongestionRequest,
+    CorridorCongestionResponse,
     CoverageGapRequest,
     CoverageGapResponse,
     IngestGeoJSONResponse,
+    IngestTransitNetworkResponse,
+    InterchangeAnalysisRequest,
+    InterchangeAnalysisResponse,
     NearestFacilitiesRequest,
     NearestFacilitiesResponse,
     OptimizeDispatchRequest,
     OptimizeDispatchResponse,
+    OptimizeSitingRequest,
+    OptimizeSitingResponse,
+    TransitCoverageRequest,
+    TransitCoverageResponse,
 )
 
 _SCHEMA_MODELS: tuple[type[BaseModel], ...] = (
@@ -24,6 +33,15 @@ _SCHEMA_MODELS: tuple[type[BaseModel], ...] = (
     OptimizeDispatchRequest,
     OptimizeDispatchResponse,
     IngestGeoJSONResponse,
+    IngestTransitNetworkResponse,
+    TransitCoverageRequest,
+    TransitCoverageResponse,
+    InterchangeAnalysisRequest,
+    InterchangeAnalysisResponse,
+    CorridorCongestionRequest,
+    CorridorCongestionResponse,
+    OptimizeSitingRequest,
+    OptimizeSitingResponse,
 )
 
 
@@ -65,7 +83,7 @@ def _error_responses(*statuses: tuple[str, str]) -> dict[str, Any]:
     return responses
 
 
-def build_openapi_spec(version: str = "0.2.0") -> dict[str, Any]:
+def build_openapi_spec(version: str = "0.3.0") -> dict[str, Any]:
     """Build a valid OpenAPI 3.1.0 specification for the SpatialGrid HTTP API."""
     auth_errors = (
         ("401", "Missing or invalid Bearer token."),
@@ -342,6 +360,204 @@ def build_openapi_spec(version: str = "0.2.0") -> dict[str, Any]:
                             ("404", "Depot facility not found."),
                             ("413", "Payload too large."),
                             ("422", "Validation error or infeasible solver."),
+                            *auth_errors,
+                        ),
+                    },
+                }
+            },
+            "/v1/transit/stops": {
+                "get": {
+                    "summary": "List transit stops (formal + paratransit) for an organization",
+                    "security": bearer_security,
+                    "parameters": [
+                        {
+                            "name": "org_id",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "string"},
+                        },
+                        {
+                            "name": "category",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "string", "enum": ["formal", "paratransit"]},
+                        },
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "List of transit stops.",
+                            "content": {"application/json": {"schema": {"type": "object"}}},
+                        },
+                        **_error_responses(("400", "Missing org_id."), *auth_errors),
+                    },
+                }
+            },
+            "/v1/transit/routes": {
+                "get": {
+                    "summary": "List transit routes for an organization",
+                    "security": bearer_security,
+                    "parameters": [
+                        {
+                            "name": "org_id",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "string"},
+                        }
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "List of transit routes.",
+                            "content": {"application/json": {"schema": {"type": "object"}}},
+                        },
+                        **_error_responses(("400", "Missing org_id."), *auth_errors),
+                    },
+                }
+            },
+            "/v1/transit/ingest": {
+                "post": {
+                    "summary": "Ingest a formal + paratransit transit network (stops & routes)",
+                    "security": bearer_security,
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "org_id": {"type": "string", "minLength": 1},
+                                        "stops": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/TransitStop"
+                                            },
+                                        },
+                                        "routes": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/TransitRoute"
+                                            },
+                                        },
+                                    },
+                                    "required": ["org_id", "stops"],
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "Transit network ingestion result.",
+                            "content": _json_content(
+                                "#/components/schemas/IngestTransitNetworkResponse"
+                            ),
+                        },
+                        **_error_responses(
+                            ("400", "Invalid request."),
+                            ("413", "Payload too large."),
+                            ("422", "Validation error."),
+                            *auth_errors,
+                        ),
+                    },
+                }
+            },
+            "/v1/transit/coverage": {
+                "post": {
+                    "summary": "Compute walking-distance transit coverage of demand nodes",
+                    "security": bearer_security,
+                    "requestBody": {
+                        "required": True,
+                        "content": _json_content(
+                            "#/components/schemas/TransitCoverageRequest"
+                        ),
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "Transit coverage analysis with category split.",
+                            "content": _json_content(
+                                "#/components/schemas/TransitCoverageResponse"
+                            ),
+                        },
+                        **_error_responses(
+                            ("400", "Invalid request."),
+                            ("413", "Payload too large."),
+                            ("422", "Validation error."),
+                            *auth_errors,
+                        ),
+                    },
+                }
+            },
+            "/v1/transit/interchanges": {
+                "post": {
+                    "summary": "Analyze formal-to-paratransit interchange quality",
+                    "security": bearer_security,
+                    "requestBody": {
+                        "required": True,
+                        "content": _json_content(
+                            "#/components/schemas/InterchangeAnalysisRequest"
+                        ),
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "Interchange coordination analysis.",
+                            "content": _json_content(
+                                "#/components/schemas/InterchangeAnalysisResponse"
+                            ),
+                        },
+                        **_error_responses(
+                            ("400", "Invalid request."),
+                            ("413", "Payload too large."),
+                            ("422", "Validation error."),
+                            *auth_errors,
+                        ),
+                    },
+                }
+            },
+            "/v1/corridors/congestion": {
+                "post": {
+                    "summary": "Model corridor congestion via the BPR volume-delay function",
+                    "security": bearer_security,
+                    "requestBody": {
+                        "required": True,
+                        "content": _json_content(
+                            "#/components/schemas/CorridorCongestionRequest"
+                        ),
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "Per-segment congestion results with LOS grades.",
+                            "content": _json_content(
+                                "#/components/schemas/CorridorCongestionResponse"
+                            ),
+                        },
+                        **_error_responses(
+                            ("400", "Invalid request."),
+                            ("413", "Payload too large."),
+                            ("422", "Validation error."),
+                            *auth_errors,
+                        ),
+                    },
+                }
+            },
+            "/v1/siting/optimize": {
+                "post": {
+                    "summary": "Greedily select k sites maximizing demand coverage",
+                    "security": bearer_security,
+                    "requestBody": {
+                        "required": True,
+                        "content": _json_content(
+                            "#/components/schemas/OptimizeSitingRequest"
+                        ),
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "Selected sites with marginal coverage gains.",
+                            "content": _json_content(
+                                "#/components/schemas/OptimizeSitingResponse"
+                            ),
+                        },
+                        **_error_responses(
+                            ("400", "Invalid request."),
+                            ("413", "Payload too large."),
+                            ("422", "Validation error."),
                             *auth_errors,
                         ),
                     },

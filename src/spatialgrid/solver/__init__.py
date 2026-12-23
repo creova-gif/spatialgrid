@@ -9,11 +9,16 @@ from spatialgrid.solver.dispatch import (
     routes_to_geojson,
     validate_dispatch_solution,
 )
+from spatialgrid.solver.siting import optimize_siting
+from spatialgrid.solver.traffic import corridor_congestion, level_of_service
 
 __all__ = [
+    "corridor_congestion",
+    "level_of_service",
     "naive_llm_guess_dispatch",
     "nearest_neighbor_heuristic",
     "optimize_dispatch",
+    "optimize_siting",
     "routes_to_geojson",
     "validate_dispatch_solution",
 ]

@@ -7,11 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
 ### Added
+- African-city mobility domain extension (ADR-004): five new deterministic tools — `ingest_transit_network` (formal + paratransit stops/routes), `transit_coverage` (demand coverage with formal-vs-paratransit split), `interchange_analysis` (formal↔paratransit transfer gaps), `corridor_congestion` (BPR volume-delay model, v/c ratios, LOS A–F), and `optimize_siting` (greedy maximal-covering stop/depot siting) — exposed over MCP (12 tools total), authenticated `/v1/*` HTTP endpoints, and OpenAPI `3.1.0` schemas.
+- `TransitIndex` (`spatialgrid.index.transit_index`) — per-`org_id` `STRtree` over transit stops with `TenantIsolationError` scoping, plus `TransitCategory` (`formal`/`paratransit`) contract types in `models.py`.
+- Nairobi example datasets (`examples/nairobi_transit_network.json`, `nairobi_demand.geojson`, `nairobi_corridors.json`) with `examples/MANIFEST.yaml` SHA-256 IP provenance register, `spatialgrid transit-demo` CLI command, and `--transit-network` flag on `serve`/`serve-http`.
+- `docs/research/AFRICAN_MOBILITY_BRIEF.md` domain research brief and `docs/adr/004-african-city-mobility-domain.md`.
+- 23 transit/mobility unit tests (`tests/test_transit.py`).
+
+### Changed
+- Benchmark suite extended from 20 to 30 deterministic queries across 7 categories (adds `transit_coverage`, `interchange_analysis`, `corridor_congestion`, `optimize_siting` cases vs naive baselines).
+
 - OpenAPI `3.1.0` specification endpoint (`GET /openapi.json`) generated from Pydantic v2 models (`spatialgrid.api.openapi`).
 - WCAG 2.1 AA accessibility landmarks (`aria-label`, `aria-live="polite"`, `:focus-visible`), KPI summary bar, and Deck.gl map click-to-query in `/workspace`.
 - Security response headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` on `/v1/*`).
-- Bounded OR-Tools solver concurrency (`max_concurrent_solves=4` via `anyio.CapacityLimiter`).
+- Bounded OR-Tools solver concurrency (`max_concurrent_solves=4` via `threading.Semaphore`, safe across event loops and serving threads).
+- Enterprise governance & operations documentation: [`.github/CODEOWNERS`](.github/CODEOWNERS), [`.env.example`](.env.example), [`docs/adr/002-storage-and-api-gateway.md`](docs/adr/002-storage-and-api-gateway.md), and [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
+
+### Security
+- Rate-limiter hardening for per-`org_id` sliding-window enforcement (`_SlidingWindowRateLimiter`, rejecting non-positive `limit_rpm` and returning HTTP `429` on `/v1/*` saturation).
 
 ## [0.2.0] - 2026-11-26
 

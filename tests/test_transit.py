@@ -1,0 +1,486 @@
+"""Tests for transit network indexing, mobility tools, and persistence."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from starlette.testclient import TestClient
+
+from spatialgrid.api import create_http_app
+from spatialgrid.exceptions import SpatialGridError, TenantIsolationError
+from spatialgrid.geo_utils import haversine_km
+from spatialgrid.index import TransitIndex, load_demand_nodes_geojson
+from spatialgrid.mcp_tools import (
+    tool_corridor_congestion,
+    tool_ingest_transit_network,
+    tool_interchange_analysis,
+    tool_optimize_siting,
+    tool_transit_coverage,
+)
+from spatialgrid.models import (
+    CorridorCongestionRequest,
+    CorridorSegment,
+    DemandNode,
+    GeoPoint,
+    InterchangeAnalysisRequest,
+    OptimizeSitingRequest,
+    SitingCandidate,
+    TransitCoverageRequest,
+    TransitRoute,
+    TransitStop,
+)
+from spatialgrid.solver import corridor_congestion, optimize_siting
+from spatialgrid.storage import SQLiteFacilityStore
+
+ORG = "nairobi-demo"
+
+
+def _stop(
+    stop_id: str,
+    lat: float,
+    lon: float,
+    *,
+    category: str = "paratransit",
+    modes: list[str] | None = None,
+) -> TransitStop:
+    return TransitStop(
+        stop_id=stop_id,
+        org_id=ORG,
+        name=f"Stop {stop_id}",
+        location=GeoPoint(lat=lat, lon=lon),
+        category=category,  # type: ignore[arg-type]
+        modes=modes or ["matatu"],
+    )
+
+
+def _demand(demand_id: str, lat: float, lon: float, units: int = 10) -> DemandNode:
+    return DemandNode(
+        demand_id=demand_id,
+        org_id=ORG,
+        location=GeoPoint(lat=lat, lon=lon),
+        demand_units=units,
+    )
+
+
+def _network() -> tuple[list[TransitStop], list[TransitRoute]]:
+    stops = [
+        _stop("f1", -1.2921, 36.8285, category="formal", modes=["rail"]),
+        _stop("f2", -1.3620, 36.9350, category="formal", modes=["rail"]),
+        _stop("p1", -1.2835, 36.8166),
+        _stop("p2", -1.3120, 36.7820),
+        _stop("p3", -1.2635, 36.8110),
+        _stop("p4", -1.2870, 36.8760),
+    ]
+    routes = [
+        TransitRoute(
+            route_id="r1",
+            org_id=ORG,
+            name="Rail line",
+            category="formal",
+            mode="rail",
+            stop_ids=["f1", "f2"],
+        ),
+        TransitRoute(
+            route_id="r2",
+            org_id=ORG,
+            name="Matatu line",
+            category="paratransit",
+            mode="matatu",
+            stop_ids=["p1", "p2", "p3"],
+        ),
+    ]
+    return stops, routes
+
+
+def test_ingest_network_and_counts() -> None:
+    index = TransitIndex()
+    stops, routes = _network()
+    assert index.ingest_network(stops, routes) == (6, 2)
+    counts = index.org_transit_counts()
+    assert counts == {ORG: {"stops": 6, "routes": 2}}
+    assert index.get_stop(ORG, "p1") is not None
+    assert index.get_route(ORG, "r1") is not None
+    assert index.get_stop("other-org", "p1") is None
+
+
+def test_ingest_route_referencing_unknown_stop_fails() -> None:
+    index = TransitIndex()
+    stops, _ = _network()
+    bad_route = TransitRoute(
+        route_id="bad",
+        org_id=ORG,
+        name="Bad route",
+        category="paratransit",
+        mode="matatu",
+        stop_ids=["p1", "ghost-stop"],
+    )
+    with pytest.raises(SpatialGridError, match="unknown stops"):
+        index.ingest_network(stops, [bad_route])
+
+
+def test_ingest_multi_org_rejected() -> None:
+    index = TransitIndex()
+    stops, _ = _network()
+    foreign = _stop("x1", -1.0, 36.0).model_copy(update={"org_id": "other-org"})
+    with pytest.raises(TenantIsolationError):
+        index.ingest_network(stops + [foreign], [])
+
+
+def test_list_stops_filters() -> None:
+    index = TransitIndex()
+    stops, routes = _network()
+    index.ingest_network(stops, routes)
+    assert [s.stop_id for s in index.list_stops(ORG, category="formal")] == ["f1", "f2"]
+    assert len(index.list_stops(ORG, modes=["rail"])) == 2
+    assert len(index.list_stops(ORG)) == 6
+    assert [r.route_id for r in index.list_routes(ORG)] == ["r1", "r2"]
+
+
+def test_transit_coverage_known_answer() -> None:
+    index = TransitIndex()
+    stops, routes = _network()
+    index.ingest_network(stops, routes)
+
+    nodes = [
+        _demand("d1", -1.2835, 36.8166, units=10),  # exactly on p1 (paratransit)
+        _demand("d2", -1.2921, 36.8285, units=20),  # exactly on f1 (formal)
+        _demand("d3", -1.0, 36.0, units=30),  # far away
+    ]
+    resp = index.transit_coverage(
+        TransitCoverageRequest(org_id=ORG, demand_nodes=nodes, walk_distance_km=0.5)
+    )
+    assert resp.covered_count == 2
+    assert resp.uncovered_count == 1
+    assert resp.coverage_ratio == pytest.approx(2 / 3)
+    assert resp.covered_demand_units == 30
+    assert resp.uncovered_demand_units == 30
+    assert [u.demand_node.demand_id for u in resp.uncovered_nodes] == ["d3"]
+
+    by_cat = {b.category: b for b in resp.by_category}
+    assert by_cat["paratransit"].covered_count == 1
+    assert by_cat["formal"].covered_count == 1
+    assert resp.paratransit_only_covered_count == 1
+    assert resp.formal_only_covered_count == 1
+
+
+def test_transit_coverage_filters_and_tenant() -> None:
+    index = TransitIndex()
+    stops, routes = _network()
+    index.ingest_network(stops, routes)
+
+    nodes = [_demand("d1", -1.2921, 36.8285)]  # on f1 (formal/rail)
+    req = TransitCoverageRequest(
+        org_id=ORG, demand_nodes=nodes, walk_distance_km=0.5, category="paratransit"
+    )
+    resp = index.transit_coverage(req)
+    assert resp.covered_count == 0  # formal stop excluded by category filter
+
+    req_modes = TransitCoverageRequest(
+        org_id=ORG, demand_nodes=nodes, walk_distance_km=0.5, modes=["rail"]
+    )
+    assert index.transit_coverage(req_modes).covered_count == 1
+
+    foreign = _demand("bad", -1.0, 36.0).model_copy(update={"org_id": "other"})
+    with pytest.raises(TenantIsolationError):
+        index.transit_coverage(
+            TransitCoverageRequest(org_id=ORG, demand_nodes=[foreign], walk_distance_km=0.5)
+        )
+
+
+def test_interchange_analysis_known_answer() -> None:
+    index = TransitIndex()
+    stops, routes = _network()
+    index.ingest_network(stops, routes)
+
+    resp = index.interchange_analysis(
+        InterchangeAnalysisRequest(org_id=ORG, max_walk_km=0.4)
+    )
+    assert resp.formal_stop_count == 2
+    assert resp.paratransit_stop_count == 4
+    assert len(resp.links) == 2
+
+    by_formal = {link.formal_stop_id: link for link in resp.links}
+    assert by_formal["f1"].paratransit_stop_id == "p1"
+    expected_dist = haversine_km(
+        GeoPoint(lat=-1.2921, lon=36.8285), GeoPoint(lat=-1.2835, lon=36.8166)
+    )
+    assert by_formal["f1"].transfer_distance_km == pytest.approx(expected_dist, abs=1e-3)
+    # f2 (Syokimau) is far from all paratransit stops -> gap
+    assert by_formal["f2"].connected is False
+    assert resp.gap_count >= 1
+    assert 0.0 <= resp.coordination_ratio <= 1.0
+
+
+def _segment(
+    seg_id: str, demand_vph: int, capacity_vph: int = 1600, free_flow: float = 50.0
+) -> CorridorSegment:
+    return CorridorSegment(
+        segment_id=seg_id,
+        org_id=ORG,
+        name=f"Corridor {seg_id}",
+        path=[
+            GeoPoint(lat=-1.30, lon=36.81),
+            GeoPoint(lat=-1.29, lon=36.83),
+        ],
+        lanes=2,
+        capacity_vph=capacity_vph,
+        free_flow_speed_kmh=free_flow,
+        demand_vph=demand_vph,
+    )
+
+
+def test_corridor_congestion_bpr_math() -> None:
+    # v/c = 1.0 -> speed = ff / (1 + 0.15) with default alpha=0.15, beta=4
+    seg = _segment("s1", demand_vph=1600, capacity_vph=1600, free_flow=50.0)
+    resp = corridor_congestion(CorridorCongestionRequest(org_id=ORG, segments=[seg]))
+    assert len(resp.segments) == 1
+    result = resp.segments[0]
+    assert result.volume_capacity_ratio == pytest.approx(1.0)
+    assert result.congested_speed_kmh == pytest.approx(50.0 / 1.15, abs=1e-3)
+    assert result.level_of_service == "F"
+    assert result.delay_min_per_km > 0.0
+    assert resp.worst_segment_id == "s1"
+
+
+def test_corridor_congestion_sorted_and_peak() -> None:
+    segments = [
+        _segment("low", demand_vph=400),
+        _segment("high", demand_vph=2000),
+    ]
+    resp = corridor_congestion(
+        CorridorCongestionRequest(org_id=ORG, segments=segments, peak_factor=1.0)
+    )
+    assert resp.segments[0].segment_id == "high"
+    assert resp.segments[0].level_of_service == "F"
+    assert resp.segments[1].level_of_service == "A"
+    assert resp.congested_segment_count == 1
+
+    with pytest.raises(TenantIsolationError):
+        corridor_congestion(
+            CorridorCongestionRequest(
+                org_id=ORG,
+                segments=[_segment("x", 100).model_copy(update={"org_id": "other"})],
+            )
+        )
+
+
+def test_optimize_siting_greedy() -> None:
+    # cand-a covers d1,d2 (30 units); cand-b covers d3 only (15); cand-c covers d2 only
+    candidates = [
+        SitingCandidate(
+            candidate_id="cand-a",
+            org_id=ORG,
+            location=GeoPoint(lat=-1.30, lon=36.81),
+        ),
+        SitingCandidate(
+            candidate_id="cand-b",
+            org_id=ORG,
+            location=GeoPoint(lat=-1.50, lon=36.50),
+        ),
+        SitingCandidate(
+            candidate_id="cand-c",
+            org_id=ORG,
+            location=GeoPoint(lat=-1.301, lon=36.811),
+        ),
+    ]
+    nodes = [
+        _demand("d1", -1.30, 36.81, units=10),
+        _demand("d2", -1.301, 36.811, units=20),
+        _demand("d3", -1.50, 36.50, units=15),
+    ]
+    resp = optimize_siting(
+        OptimizeSitingRequest(
+            org_id=ORG,
+            candidates=candidates,
+            demand_nodes=nodes,
+            k=2,
+            coverage_radius_km=0.5,
+        )
+    )
+    assert [p.candidate_id for p in resp.selected] == ["cand-a", "cand-b"]
+    assert resp.selected[0].newly_covered_demand_units == 30
+    assert resp.selected[1].newly_covered_demand_units == 15
+    assert resp.covered_demand_units == 45
+    assert resp.coverage_ratio == pytest.approx(1.0)
+
+    bad_candidate = candidates[0].model_copy(
+        update={"org_id": "other", "candidate_id": "bad"}
+    )
+    with pytest.raises(TenantIsolationError):
+        optimize_siting(
+            OptimizeSitingRequest(
+                org_id=ORG,
+                candidates=[bad_candidate],
+                demand_nodes=nodes,
+                k=1,
+                coverage_radius_km=0.5,
+            )
+        )
+
+
+def test_mcp_tool_functions() -> None:
+    index = TransitIndex()
+    stops, routes = _network()
+    res = tool_ingest_transit_network(
+        transit_index=index,
+        org_id=ORG,
+        stops=[s.model_dump() for s in stops],
+        routes=[r.model_dump() for r in routes],
+    )
+    assert res["stops_ingested"] == 6
+    assert res["routes_ingested"] == 2
+    assert res["total_org_stops"] == 6
+
+    cov = tool_transit_coverage(
+        transit_index=index,
+        org_id=ORG,
+        demand_nodes=[_demand("d1", -1.2835, 36.8166).model_dump()],
+        walk_distance_km=0.5,
+    )
+    assert cov["covered_count"] == 1
+
+    inter = tool_interchange_analysis(transit_index=index, org_id=ORG, max_walk_km=0.4)
+    assert inter["formal_stop_count"] == 2
+
+    cong = tool_corridor_congestion(
+        org_id=ORG, segments=[_segment("s1", 1600).model_dump()]
+    )
+    assert cong["segment_count"] == 1
+
+    site = tool_optimize_siting(
+        org_id=ORG,
+        candidates=[
+            {
+                "candidate_id": "c1",
+                "org_id": ORG,
+                "location": {"lat": -1.2835, "lon": 36.8166},
+            }
+        ],
+        demand_nodes=[_demand("d1", -1.2835, 36.8166).model_dump()],
+        k=1,
+        coverage_radius_km=0.5,
+    )
+    assert site["selected"][0]["candidate_id"] == "c1"
+
+
+def test_transit_http_endpoints() -> None:
+    app = create_http_app()
+    client = TestClient(app)
+    stops, routes = _network()
+
+    resp = client.post(
+        "/v1/transit/ingest",
+        json={
+            "org_id": ORG,
+            "stops": [s.model_dump(mode="json") for s in stops],
+            "routes": [r.model_dump(mode="json") for r in routes],
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["stops_ingested"] == 6
+
+    stops_resp = client.get("/v1/transit/stops", params={"org_id": ORG})
+    assert stops_resp.status_code == 200
+    assert len(stops_resp.json()["stops"]) == 6
+
+    formal_resp = client.get(
+        "/v1/transit/stops", params={"org_id": ORG, "category": "formal"}
+    )
+    assert len(formal_resp.json()["stops"]) == 2
+
+    routes_resp = client.get("/v1/transit/routes", params={"org_id": ORG})
+    assert len(routes_resp.json()["routes"]) == 2
+
+    cov_resp = client.post(
+        "/v1/transit/coverage",
+        json={
+            "org_id": ORG,
+            "demand_nodes": [_demand("d1", -1.2835, 36.8166).model_dump(mode="json")],
+            "walk_distance_km": 0.5,
+        },
+    )
+    assert cov_resp.status_code == 200
+    assert cov_resp.json()["covered_count"] == 1
+
+    inter_resp = client.post(
+        "/v1/transit/interchanges", json={"org_id": ORG, "max_walk_km": 0.4}
+    )
+    assert inter_resp.status_code == 200
+    assert inter_resp.json()["formal_stop_count"] == 2
+
+    cong_resp = client.post(
+        "/v1/corridors/congestion",
+        json={
+            "org_id": ORG,
+            "segments": [_segment("s1", 1600).model_dump(mode="json")],
+        },
+    )
+    assert cong_resp.status_code == 200
+    assert cong_resp.json()["segments"][0]["level_of_service"] == "F"
+
+    siting_resp = client.post(
+        "/v1/siting/optimize",
+        json={
+            "org_id": ORG,
+            "candidates": [
+                {
+                    "candidate_id": "c1",
+                    "org_id": ORG,
+                    "location": {"lat": -1.2835, "lon": 36.8166},
+                }
+            ],
+            "demand_nodes": [_demand("d1", -1.2835, 36.8166).model_dump(mode="json")],
+            "k": 1,
+            "coverage_radius_km": 0.5,
+        },
+    )
+    assert siting_resp.status_code == 200
+    assert siting_resp.json()["selected"][0]["candidate_id"] == "c1"
+
+
+def test_transit_persistence_roundtrip(tmp_path: Path) -> None:
+    db_path = tmp_path / "transit.db"
+    store = SQLiteFacilityStore(db_path)
+    index = TransitIndex(store=store)
+    stops, routes = _network()
+    index.ingest_network(stops, routes)
+    store.close()
+
+    store2 = SQLiteFacilityStore(db_path)
+    index2 = TransitIndex(store=store2)
+    assert index2.org_transit_counts() == {ORG: {"stops": 6, "routes": 2}}
+    assert index2.get_stop(ORG, "p1") is not None
+    assert index2.get_route(ORG, "r2") is not None
+    store2.close()
+
+
+def test_nairobi_example_dataset_loads() -> None:
+    examples_dir = Path(__file__).resolve().parent.parent / "examples"
+    network = json.loads((examples_dir / "nairobi_transit_network.json").read_text())
+    demand = json.loads((examples_dir / "nairobi_demand.geojson").read_text())
+    corridors = json.loads((examples_dir / "nairobi_corridors.json").read_text())
+
+    index = TransitIndex()
+    res = tool_ingest_transit_network(
+        transit_index=index,
+        org_id=ORG,
+        stops=network["stops"],
+        routes=network["routes"],
+    )
+    assert res["stops_ingested"] == len(network["stops"])
+
+    nodes = load_demand_nodes_geojson(demand, default_org_id=ORG)
+    assert len(nodes) == len(demand["features"])
+
+    cov = tool_transit_coverage(
+        transit_index=index,
+        org_id=ORG,
+        demand_nodes=[n.model_dump() for n in nodes],
+        walk_distance_km=0.6,
+    )
+    assert 0.0 <= cov["coverage_ratio"] <= 1.0
+
+    cong = tool_corridor_congestion(org_id=ORG, segments=corridors["segments"])
+    assert cong["segment_count"] == len(corridors["segments"])

@@ -10,18 +10,34 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from spatialgrid.exceptions import SpatialGridError
-from spatialgrid.index import SpatialIndex, generate_synthetic_facilities, load_facilities_geojson
+from spatialgrid.exceptions import SpatialGridError, TenantIsolationError
+from spatialgrid.index import (
+    SpatialIndex,
+    TransitIndex,
+    generate_synthetic_facilities,
+    load_facilities_geojson,
+)
 from spatialgrid.models import (
+    CorridorCongestionRequest,
+    CorridorSegment,
     CoverageGapRequest,
     DemandNode,
     GeoPoint,
     IngestGeoJSONResponse,
+    IngestTransitNetworkRequest,
+    IngestTransitNetworkResponse,
+    InterchangeAnalysisRequest,
     NearestFacilitiesRequest,
     OptimizeDispatchRequest,
+    OptimizeSitingRequest,
+    SitingCandidate,
+    TransitCategory,
+    TransitCoverageRequest,
+    TransitRoute,
+    TransitStop,
     VehicleSpec,
 )
-from spatialgrid.solver import optimize_dispatch
+from spatialgrid.solver import corridor_congestion, optimize_dispatch, optimize_siting
 
 logger = logging.getLogger("spatialgrid.mcp")
 
@@ -186,12 +202,150 @@ def tool_remove_facility(
         }
 
 
+def tool_ingest_transit_network(
+    transit_index: TransitIndex,
+    org_id: str,
+    stops: list[dict[str, Any]],
+    routes: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Ingest formal and paratransit stops/routes into the transit index."""
+    with _log_tool_call("ingest_transit_network", org_id=org_id):
+        request = IngestTransitNetworkRequest(
+            org_id=org_id,
+            stops=[TransitStop.model_validate(s) for s in stops],
+            routes=[TransitRoute.model_validate(r) for r in (routes or [])],
+        )
+        for stop in request.stops:
+            if stop.org_id != org_id:
+                raise TenantIsolationError(
+                    f"Stop '{stop.stop_id}' org_id '{stop.org_id}' "
+                    f"does not match request org_id '{org_id}'."
+                )
+        for route in request.routes:
+            if route.org_id != org_id:
+                raise TenantIsolationError(
+                    f"Route '{route.route_id}' org_id '{route.org_id}' "
+                    f"does not match request org_id '{org_id}'."
+                )
+        stops_count, routes_count = transit_index.ingest_network(
+            request.stops, request.routes
+        )
+        counts = transit_index.org_transit_counts().get(org_id, {"stops": 0, "routes": 0})
+        return IngestTransitNetworkResponse(
+            org_id=org_id,
+            stops_ingested=stops_count,
+            routes_ingested=routes_count,
+            total_org_stops=counts["stops"],
+            total_org_routes=counts["routes"],
+        ).model_dump()
+
+
+def tool_transit_coverage(
+    transit_index: TransitIndex,
+    org_id: str,
+    demand_nodes: list[dict[str, Any]],
+    walk_distance_km: float = 0.5,
+    modes: list[str] | None = None,
+    category: TransitCategory | None = None,
+) -> dict[str, Any]:
+    """Compute walking-distance transit coverage of demand nodes (formal vs paratransit split)."""
+    with _log_tool_call("transit_coverage", org_id=org_id):
+        request = TransitCoverageRequest(
+            org_id=org_id,
+            demand_nodes=[DemandNode.model_validate(n) for n in demand_nodes],
+            walk_distance_km=walk_distance_km,
+            modes=modes,
+            category=category,
+        )
+        return transit_index.transit_coverage(request).model_dump()
+
+
+def tool_interchange_analysis(
+    transit_index: TransitIndex,
+    org_id: str,
+    max_walk_km: float = 0.4,
+) -> dict[str, Any]:
+    """Quantify transfer gaps between formal stops and the paratransit network."""
+    with _log_tool_call("interchange_analysis", org_id=org_id):
+        request = InterchangeAnalysisRequest(org_id=org_id, max_walk_km=max_walk_km)
+        return transit_index.interchange_analysis(request).model_dump()
+
+
+def tool_corridor_congestion(
+    org_id: str,
+    segments: list[dict[str, Any]],
+    peak_factor: float = 1.0,
+    bpr_alpha: float = 0.15,
+    bpr_beta: float = 4.0,
+) -> dict[str, Any]:
+    """Model corridor congestion with the BPR volume-delay function."""
+    with _log_tool_call("corridor_congestion", org_id=org_id):
+        request = CorridorCongestionRequest(
+            org_id=org_id,
+            segments=[CorridorSegment.model_validate(s) for s in segments],
+            peak_factor=peak_factor,
+            bpr_alpha=bpr_alpha,
+            bpr_beta=bpr_beta,
+        )
+        return corridor_congestion(request).model_dump()
+
+
+def tool_optimize_siting(
+    org_id: str,
+    candidates: list[dict[str, Any]],
+    demand_nodes: list[dict[str, Any]],
+    k: int,
+    coverage_radius_km: float = 0.5,
+) -> dict[str, Any]:
+    """Select k sites greedily maximizing demand coverage within a service radius."""
+    with _log_tool_call("optimize_siting", org_id=org_id):
+        request = OptimizeSitingRequest(
+            org_id=org_id,
+            candidates=[SitingCandidate.model_validate(c) for c in candidates],
+            demand_nodes=[DemandNode.model_validate(n) for n in demand_nodes],
+            k=k,
+            coverage_radius_km=coverage_radius_km,
+        )
+        return optimize_siting(request).model_dump()
+
+
+def tool_list_transit_stops(
+    transit_index: TransitIndex,
+    org_id: str,
+    category: TransitCategory | None = None,
+    modes: list[str] | None = None,
+) -> dict[str, Any]:
+    """List indexed transit stops for an organization."""
+    with _log_tool_call("list_transit_stops", org_id=org_id):
+        return {
+            "org_id": org_id,
+            "stops": [
+                s.model_dump()
+                for s in transit_index.list_stops(org_id, category=category, modes=modes)
+            ],
+        }
+
+
+def tool_list_transit_routes(
+    transit_index: TransitIndex,
+    org_id: str,
+) -> dict[str, Any]:
+    """List indexed transit routes for an organization."""
+    with _log_tool_call("list_transit_routes", org_id=org_id):
+        return {
+            "org_id": org_id,
+            "routes": [r.model_dump() for r in transit_index.list_routes(org_id)],
+        }
+
+
 def create_mcp_server(
     index: SpatialIndex | None = None,
+    transit_index: TransitIndex | None = None,
     seed_demo: bool = False,
 ) -> MCPServer:
     """Create and configure the SpatialGrid MCPServer with all deterministic spatial tools."""
     active_index = index if index is not None else SpatialIndex()
+    active_transit = transit_index if transit_index is not None else TransitIndex()
     if seed_demo:
         active_index.add_facilities(
             generate_synthetic_facilities("demo-org", count=25, seed=42)
@@ -296,6 +450,103 @@ def create_mcp_server(
             index=active_index,
             org_id=org_id,
             facility_id=facility_id,
+        )
+
+    @mcp.tool()
+    def ingest_transit_network(
+        org_id: str,
+        stops: list[dict[str, Any]],
+        routes: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Ingest formal + paratransit transit stops and routes into the transit index."""
+        return tool_ingest_transit_network(
+            transit_index=active_transit,
+            org_id=org_id,
+            stops=stops,
+            routes=routes,
+        )
+
+    @mcp.tool()
+    def list_transit_stops(
+        org_id: str,
+        category: TransitCategory | None = None,
+        modes: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """List transit stops for an organization (optional category/mode filters)."""
+        return tool_list_transit_stops(
+            transit_index=active_transit,
+            org_id=org_id,
+            category=category,
+            modes=modes,
+        )
+
+    @mcp.tool()
+    def list_transit_routes(org_id: str) -> dict[str, Any]:
+        """List transit routes for an organization."""
+        return tool_list_transit_routes(transit_index=active_transit, org_id=org_id)
+
+    @mcp.tool()
+    def transit_coverage(
+        org_id: str,
+        demand_nodes: list[dict[str, Any]],
+        walk_distance_km: float = 0.5,
+        modes: list[str] | None = None,
+        category: TransitCategory | None = None,
+    ) -> dict[str, Any]:
+        """Compute walking-distance transit coverage with formal-vs-paratransit split."""
+        return tool_transit_coverage(
+            transit_index=active_transit,
+            org_id=org_id,
+            demand_nodes=demand_nodes,
+            walk_distance_km=walk_distance_km,
+            modes=modes,
+            category=category,
+        )
+
+    @mcp.tool()
+    def interchange_analysis(
+        org_id: str,
+        max_walk_km: float = 0.4,
+    ) -> dict[str, Any]:
+        """Quantify formal-to-paratransit transfer distance and feeder gaps."""
+        return tool_interchange_analysis(
+            transit_index=active_transit,
+            org_id=org_id,
+            max_walk_km=max_walk_km,
+        )
+
+    @mcp.tool()
+    def corridor_congestion(
+        org_id: str,
+        segments: list[dict[str, Any]],
+        peak_factor: float = 1.0,
+        bpr_alpha: float = 0.15,
+        bpr_beta: float = 4.0,
+    ) -> dict[str, Any]:
+        """Model corridor congestion with the deterministic BPR volume-delay function."""
+        return tool_corridor_congestion(
+            org_id=org_id,
+            segments=segments,
+            peak_factor=peak_factor,
+            bpr_alpha=bpr_alpha,
+            bpr_beta=bpr_beta,
+        )
+
+    @mcp.tool()
+    def optimize_siting(
+        org_id: str,
+        candidates: list[dict[str, Any]],
+        demand_nodes: list[dict[str, Any]],
+        k: int,
+        coverage_radius_km: float = 0.5,
+    ) -> dict[str, Any]:
+        """Select k sites greedily maximizing demand coverage (maximal covering location)."""
+        return tool_optimize_siting(
+            org_id=org_id,
+            candidates=candidates,
+            demand_nodes=demand_nodes,
+            k=k,
+            coverage_radius_km=coverage_radius_km,
         )
 
     return mcp
