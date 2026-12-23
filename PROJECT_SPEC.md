@@ -1,6 +1,7 @@
 # SpatialGrid: Large Spatial Reasoning & Physical-World Data Infrastructure
 
-- **Model:** Venture Startup (Spatial API & SaaS Workspace $299+/mo)
+- **Model:** Open-Core — Venture Startup (Spatial API & SaaS Workspace $299+/mo)
+- **Open-Core Boundary:** MIT-licensed deterministic core — `index/`, `solver/`, `mcp_tools/`, `benchmarks/`, CLI/HTTP surfaces, example fixtures. Commercial layer = hosted multi-tenant workspace, authorized proprietary datasets, and enterprise extensions (per `docs/strategy/moat_register.yaml`).
 - **Thesis Alignment:** #21/#64 Large Spatial Models, #22 Physical-World Data Infra, #24 Smart Logistics
 - **Full Google Doc Spec:** [SpatialGrid: Large Spatial Reasoning & Physical-World Data Infrastructure](https://docs.google.com/document/d/1md2MK0mGl94w_zDAy70Wyk3TkijTFsXOtcqGvnLTNbE/edit?usp=drivesdk&ouid=110227624285917376281)
 - **Portfolio Strategy:** [00 - Startup & Open-Source Cross-Project Strategy](https://docs.google.com/document/d/12Wpg5mMGnjnl2uhMBTOR0QqRzQj8kwfzTLpvLoRuB5Q/edit?usp=drivesdk&ouid=110227624285917376281)
@@ -20,6 +21,7 @@ Python (shapely, geopandas, ortools) or Rust (geo, rstar, h3o), PostGIS/DuckDB S
 ## 5. Key Architectural Decisions
 - **ADR-001:** Neuro-symbolic architecture: LLM translates intent into typed solver queries; exact geometry/OR-Tools computes coordinates.
 - **ADR-004:** African-city mobility domain: dedicated `TransitIndex` (formal + paratransit), BPR corridor congestion, greedy max-covering siting — five new deterministic tools, 30-query benchmark, provenance-manifested example datasets.
+- **ADR-005:** Network-distance walking impedance: `ingest_walk_graph` + `impedance`/`snap_max_km` contract on `transit_coverage` and `optimize_siting`, flat JSON graph contract over an OSMnx dependency.
 
 ## 6. Day 1–5 Quickstart
 - [x] Set up index/, solver/, mcp_tools/, and benchmarks/ directories
