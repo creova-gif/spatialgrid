@@ -3,8 +3,8 @@
 repo: "spatialgrid"
 product_name: "SpatialGrid: Large Spatial Reasoning & Physical-World Data Infrastructure"
 license_model: "open-core"
-last_audited: "2026-12-22"
-summary: "- **Model:** Venture Startup (Spatial API & SaaS Workspace $299+/mo)"
+last_audited: "2026-12-23"
+summary: "- **Model:** Open-Core — Venture Startup (Spatial API & SaaS Workspace $299+/mo)"
 
 moats:
   - id: "spatialgrid-moat-process-power"
@@ -29,9 +29,12 @@ moats:
     evaluation_methodology: "Reproducible end-to-end accuracy, latency, and failure-recovery benchmarks against manual and generic LLM baselines."
     benchmark_baseline: "Manual workflow / ungrounded frontier LLM wrapper"
     acceptance_threshold: ">=99% deterministic invariant pass rate; zero unlogged state mutations"
-    latest_verified_result: "30-query deterministic benchmark (seed=42): 100% geometric validity vs 26.7% naive baseline; 0.00% mean optimality gap; full pytest green (ruff + mypy --strict clean)"
+    latest_verified_result: "30-query deterministic benchmark (seed=42): 100% geometric validity vs 26.7% naive baseline; 0.00% mean optimality gap; 94/94 pytest green (ruff + mypy --strict clean); network-distance impedance exposes a 25-point haversine overstatement on Nairobi coverage (93.75% -> 68.75% at 600m)"
     evidence_references:
       - "src/spatialgrid/benchmarks/suite.py"
+      - "src/spatialgrid/solver/walking.py"
+      - "src/spatialgrid/index/walk_graph.py"
+      - "docs/adr/005-walking-network-impedance.md"
       - "tests/test_benchmark.py"
       - "tests/"
       - "docs/evaluation/EVALUATION_METHODOLOGY.md"
@@ -63,12 +66,14 @@ moats:
     evaluation_methodology: "Held-out domain benchmark accuracy vs. generic baselines"
     benchmark_baseline: "Public generic benchmarks"
     acceptance_threshold: "Statistically significant accuracy & reliability gain on held-out domain suite"
-    latest_verified_result: "examples/MANIFEST.yaml provenance register (SHA-256 hashes) covering Nairobi transit network, demand, and corridor fixtures; attributes honestly labeled synthetic"
+    latest_verified_result: "examples/MANIFEST.yaml provenance register (SHA-256 hashes) covering Nairobi transit network, demand, corridor, and metro-scale walk-graph fixtures; attributes honestly labeled synthetic; GTFS adapter provides the drop-in path for authorized real feeds"
     evidence_references:
       - "examples/MANIFEST.yaml"
       - "examples/nairobi_transit_network.json"
       - "examples/nairobi_demand.geojson"
       - "examples/nairobi_corridors.json"
+      - "examples/nairobi_walk_graph.json"
+      - "src/spatialgrid/index/geo.py"
       - "docs/strategy/COMPETITIVE_MOATS.md"
     remaining_risks:
       - "Dataset acquisition and partner authorization required for M3+"
