@@ -2,7 +2,7 @@
 
 **Status:** Research (informs `docs/strategy/moat_register.yaml` proprietary-resources + process-power gates)
 **Date:** 2026-12-22
-**Scope:** Traffic modeling, public transport coordination, logistics, and infrastructure planning in African cities — the target vertical added in ADR-004.
+**Scope:** Traffic modeling, public transport coordination, logistics, and infrastructure planning — **Africa-first, worldwide**: the beachhead is African cities, but the same informal/paratransit-dominated transit structure exists globally (jeepneys in the Philippines, angkot/minibuses in Indonesia, colectivos/peseros in Latin America, shared minibuses across South Asia). The tools are region-agnostic; the go-to-market wedge is African.
 
 ---
 
@@ -63,7 +63,9 @@ counts we do not yet hold.
 mapped data (OSM/GTFS/surveys) and planning decisions — agent-consumable,
 auditable, tenant-isolated, and honest about screening vs. calibration. The
 defunct WhereIsMyTransport left a data vacuum; nobody owns the analysis layer
-on top of paratransit data.
+on top of paratransit data. Because the model is *formal + informal categories
+on generic stop/route geometry*, it ports to any informal-transit market
+worldwide — Africa is the wedge, not the ceiling.
 
 ## 4. Moat Positioning (maps to `moat_register.yaml`)
 
@@ -86,10 +88,14 @@ on top of paratransit data.
 
 ## 5. ICP Refinement
 
-Primary: **municipal/county transport departments and BRT/corridor planning
-consultants** in Nairobi, Dar es Salaam, Accra, Lagos, Addis Ababa, Dakar.
-Secondary: **logistics/fleet operators** (existing `optimize_dispatch` ICP)
-and **donor/multilateral program teams** funding urban-mobility diagnostics.
+Primary (beachhead): **municipal/county transport departments and BRT/corridor
+planning consultants** in Nairobi, Dar es Salaam, Accra, Lagos, Addis Ababa,
+Dakar. Secondary: **logistics/fleet operators** (existing `optimize_dispatch`
+ICP) and **donor/multilateral program teams** (World Bank SSATP, AFD, GIZ)
+funding urban-mobility diagnostics. Expansion (worldwide): informal-transit
+markets in Southeast Asia (Manila jeepneys, Jakarta/Indonesian angkot), Latin
+America (colectivos, peseros, combis), and South Asia (shared minibuses) — same
+formal+informal structure, same data-sparsity problem, no code change required.
 
 Wedge use-case: *paratransit coverage + interchange gap audits* — quantifying
 where informal transit already serves demand and where formal investment

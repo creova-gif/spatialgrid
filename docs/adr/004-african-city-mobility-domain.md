@@ -4,9 +4,11 @@
 
 ## Context
 The ICP expanded beyond generic facilities/logistics to traffic modeling, public
-transport coordination, logistics, and infrastructure planning — particularly in
-African cities, where paratransit (matatu, danfo, trotro, boda) carries the
-majority of trips and formal transit data is sparse or absent. Three questions
+transport coordination, logistics, and infrastructure planning — Africa-first,
+but applicable wherever informal transit dominates: paratransit (matatu, danfo,
+trotro, boda in Africa; jeepneys, angkot, colectivos, minibuses elsewhere)
+carries the majority of trips in many cities and formal transit data is sparse
+or absent. Three questions
 drove the design:
 
 1. How do we model a hybrid formal + informal transit network in the same

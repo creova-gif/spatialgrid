@@ -15,7 +15,7 @@
 - [x] Publish clean `README.md` with reproducible benchmark numbers
 - [ ] Run first external design-partner or open-source release
 
-## Wave 4: African-City Mobility Domain (ADR-004)
+## Wave 4: Mobility Domain — Africa-first, worldwide (ADR-004)
 - [x] `TransitIndex` (`index/transit_index.py`) — per-org STRtree over formal + paratransit stops with tenant isolation
 - [x] `ingest_transit_network` tool + SQLite persistence for stops/routes
 - [x] `transit_coverage` — demand-vs-stop coverage with formal/paratransit split

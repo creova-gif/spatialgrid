@@ -9,7 +9,7 @@
 Fuse floorplans, GIS/satellite layers, transit networks (formal + paratransit), and routing constraints into an H3/R-tree + OR-Tools neuro-symbolic engine so agents reason accurately about physical space.
 
 ## 2. Target Customer (ICP) & Monetization
-Logistics/fleet dispatch teams, warehouse automation teams, municipal/utility operations planners — expanded (ADR-004) to African-city mobility: county/municipal transport departments, BRT/corridor planning consultants, and paratransit formalization programs (see `docs/research/AFRICAN_MOBILITY_BRIEF.md`).
+Logistics/fleet dispatch teams, warehouse automation teams, municipal/utility operations planners — expanded (ADR-004) to mobility & transit planning, **Africa-first but worldwide**: county/municipal transport departments, BRT/corridor planning consultants, and paratransit/informal-transit formalization programs in African cities, plus the same informal-transit markets globally (jeepneys, angkot, colectivos, minibuses across Latin America and South/Southeast Asia) (see `docs/research/AFRICAN_MOBILITY_BRIEF.md`).
 
 ## 3. Tech Stack
 Python (shapely, geopandas, ortools) or Rust (geo, rstar, h3o), PostGIS/DuckDB Spatial, Deck.gl, MCP tools.
