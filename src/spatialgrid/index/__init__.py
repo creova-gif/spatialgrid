@@ -8,6 +8,7 @@ from spatialgrid.index.geo import (
     h3_grid_distance,
     load_demand_nodes_geojson,
     load_facilities_geojson,
+    load_transit_network_gtfs,
     point_to_h3,
 )
 from spatialgrid.index.spatial_index import SpatialIndex
@@ -23,5 +24,6 @@ __all__ = [
     "h3_grid_distance",
     "load_demand_nodes_geojson",
     "load_facilities_geojson",
+    "load_transit_network_gtfs",
     "point_to_h3",
 ]

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import random
+import zipfile
+from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
 import h3
@@ -228,6 +233,209 @@ def generate_synthetic_facilities(
 
 _PARATRANSIT_MODES = ("matatu", "minibus", "boda")
 _FORMAL_MODES = ("brt", "rail")
+
+# GTFS route_type (core values) -> SpatialGrid mode label. Extended route types
+# (100-1799, agency-specific) fall back to "bus".
+_GTFS_ROUTE_TYPE_MODES: dict[int, str] = {
+    0: "tram",
+    1: "metro",
+    2: "rail",
+    3: "bus",
+    4: "ferry",
+    5: "cable_tram",
+    6: "aerial_lift",
+    7: "funicular",
+    11: "trolleybus",
+    12: "monorail",
+}
+
+
+def _read_gtfs_table(feed: Path, name: str, *, required: bool = True) -> list[dict[str, str]]:
+    """Read one GTFS .txt table from a feed directory or .zip into row dicts."""
+    if feed.is_dir():
+        table_path = feed / name
+        if not table_path.exists():
+            if required:
+                raise InvalidGeometryError(f"GTFS feed missing required file: {name}")
+            return []
+        with table_path.open("r", encoding="utf-8-sig", newline="") as handle:
+            return list(csv.DictReader(handle))
+
+    if not zipfile.is_zipfile(feed):
+        raise InvalidGeometryError(f"GTFS path is neither a directory nor a .zip: {feed}")
+    with zipfile.ZipFile(feed) as archive:
+        match = next(
+            (n for n in archive.namelist() if n.rsplit("/", 1)[-1] == name and not n.endswith("/")),
+            None,
+        )
+        if match is None:
+            if required:
+                raise InvalidGeometryError(f"GTFS zip missing required file: {name}")
+            return []
+        with archive.open(match) as handle:
+            return list(csv.DictReader(io.TextIOWrapper(handle, encoding="utf-8-sig")))
+
+
+def load_transit_network_gtfs(path: Path | str, org_id: str) -> dict[str, Any]:
+    """Parse a GTFS feed (directory or .zip) into an ingest_transit_network payload.
+
+    ``stops.txt`` rows (location_type 0/1) become ``formal``-category stops;
+    each ``routes.txt`` row gets a ``formal`` route whose stop sequence is the
+    longest ``stop_times.txt`` sequence among its trips (ties broken by the
+    smallest ``trip_id`` for determinism). ``shapes.txt`` supplies route
+    geometry when present. Returns ``{"stops": [...], "routes": [...],
+    "skipped": [...]}`` where ``skipped`` lists rejected rows.
+    """
+    feed = Path(path)
+    stops_rows = _read_gtfs_table(feed, "stops.txt")
+    routes_rows = _read_gtfs_table(feed, "routes.txt")
+    trips_rows = _read_gtfs_table(feed, "trips.txt")
+    stop_times_rows = _read_gtfs_table(feed, "stop_times.txt")
+    shapes_rows = _read_gtfs_table(feed, "shapes.txt", required=False)
+
+    skipped: list[str] = []
+
+    stop_by_id: dict[str, dict[str, Any]] = {}
+    for row in stops_rows:
+        stop_id = (row.get("stop_id") or "").strip()
+        if not stop_id:
+            continue
+        if stop_id in stop_by_id:
+            skipped.append(f"stop '{stop_id}' skipped: duplicate stop_id")
+            continue
+        try:
+            location_type = int((row.get("location_type") or "0").strip() or "0")
+        except ValueError:
+            location_type = 0
+        if location_type >= 2:  # entrances/exits/generic nodes are not boarding points
+            continue
+        try:
+            point = GeoPoint(
+                lat=float(row.get("stop_lat") or ""),
+                lon=float(row.get("stop_lon") or ""),
+            )
+        except (TypeError, ValueError):
+            skipped.append(f"stop '{stop_id}' skipped: invalid stop_lat/stop_lon")
+            continue
+        stop_by_id[stop_id] = {
+            "stop_id": stop_id,
+            "org_id": org_id,
+            "name": (row.get("stop_name") or "").strip() or f"GTFS stop {stop_id}",
+            "location": {"lat": point.lat, "lon": point.lon},
+            "category": "formal",
+            "modes": [],
+            "shelter": location_type == 1,
+            "h3_index": point_to_h3(point),
+            "metadata": {"source": "gtfs", "location_type": location_type},
+        }
+
+    stop_times_by_trip: dict[str, list[tuple[int, str]]] = defaultdict(list)
+    for row in stop_times_rows:
+        trip_id = (row.get("trip_id") or "").strip()
+        stop_id = (row.get("stop_id") or "").strip()
+        try:
+            seq = int((row.get("stop_sequence") or "").strip())
+        except (TypeError, ValueError):
+            continue
+        if trip_id and stop_id:
+            stop_times_by_trip[trip_id].append((seq, stop_id))
+
+    trips_by_route: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in trips_rows:
+        route_id = (row.get("route_id") or "").strip()
+        if route_id and (row.get("trip_id") or "").strip():
+            trips_by_route[route_id].append(row)
+
+    shape_points: dict[str, list[GeoPoint]] = {}
+    shapes_by_id: dict[str, list[tuple[int, GeoPoint]]] = defaultdict(list)
+    for row in shapes_rows:
+        shape_id = (row.get("shape_id") or "").strip()
+        try:
+            point = GeoPoint(
+                lat=float(row.get("shape_pt_lat") or ""),
+                lon=float(row.get("shape_pt_lon") or ""),
+            )
+            seq = int(float(row.get("shape_pt_sequence") or "0"))
+        except (TypeError, ValueError):
+            continue
+        if shape_id:
+            shapes_by_id[shape_id].append((seq, point))
+    for shape_id, pts in shapes_by_id.items():
+        shape_points[shape_id] = [p for _, p in sorted(pts)]
+
+    routes: list[dict[str, Any]] = []
+    stop_modes: dict[str, set[str]] = defaultdict(set)
+    seen_route_ids: set[str] = set()
+    for row in routes_rows:
+        route_id = (row.get("route_id") or "").strip()
+        if not route_id:
+            continue
+        if route_id in seen_route_ids:
+            skipped.append(f"route '{route_id}' skipped: duplicate route_id")
+            continue
+        seen_route_ids.add(route_id)
+
+        trips = trips_by_route.get(route_id, [])
+        representative_trip = min(
+            trips,
+            key=lambda t: (
+                -len(stop_times_by_trip.get((t.get("trip_id") or "").strip(), [])),
+                (t.get("trip_id") or "").strip(),
+            ),
+            default=None,
+        )
+        sequence: list[str] = []
+        if representative_trip is not None:
+            trip_id = (representative_trip.get("trip_id") or "").strip()
+            sequence = [
+                sid
+                for _, sid in sorted(stop_times_by_trip.get(trip_id, []))
+                if sid in stop_by_id
+            ]
+        if len(sequence) < 2:
+            skipped.append(f"route '{route_id}' skipped: fewer than 2 known stops")
+            continue
+
+        try:
+            route_type = int((row.get("route_type") or "3").strip() or "3")
+        except ValueError:
+            route_type = 3
+        mode = _GTFS_ROUTE_TYPE_MODES.get(route_type, "bus")
+        for sid in sequence:
+            stop_modes[sid].add(mode)
+
+        directions = {
+            (t.get("direction_id") or "0").strip() for t in trips
+        } - {""}
+        name = (
+            (row.get("route_long_name") or "").strip()
+            or (row.get("route_short_name") or "").strip()
+            or route_id
+        )
+        geometry = shape_points.get((representative_trip or {}).get("shape_id") or "", [])
+        routes.append(
+            {
+                "route_id": route_id,
+                "org_id": org_id,
+                "name": name,
+                "category": "formal",
+                "mode": mode,
+                "stop_ids": sequence,
+                "bidirectional": len(directions) > 1 or not directions,
+                "geometry": [{"lat": p.lat, "lon": p.lon} for p in geometry],
+                "metadata": {
+                    "source": "gtfs",
+                    "route_type": route_type,
+                    "route_short_name": (row.get("route_short_name") or "").strip(),
+                    "agency_id": (row.get("agency_id") or "").strip(),
+                },
+            }
+        )
+
+    for stop_id, modes in stop_modes.items():
+        stop_by_id[stop_id]["modes"] = sorted(modes)
+
+    return {"stops": list(stop_by_id.values()), "routes": routes, "skipped": skipped}
 
 
 def generate_synthetic_transit_network(

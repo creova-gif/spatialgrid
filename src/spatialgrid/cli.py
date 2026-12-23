@@ -19,6 +19,7 @@ from spatialgrid.index import (
     generate_synthetic_facilities,
     load_demand_nodes_geojson,
     load_facilities_geojson,
+    load_transit_network_gtfs,
 )
 from spatialgrid.mcp_tools import (
     create_mcp_server,
@@ -77,6 +78,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional path to a JSON file with 'stops'/'routes' to load on startup.",
     )
+    serve_parser.add_argument(
+        "--gtfs",
+        type=Path,
+        default=None,
+        help="Optional path to a GTFS feed (directory or .zip) to load on startup.",
+    )
 
     serve_http_parser = subparsers.add_parser(
         "serve-http",
@@ -134,6 +141,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional path to a JSON file with 'stops'/'routes' to load on startup.",
     )
+    serve_http_parser.add_argument(
+        "--gtfs",
+        type=Path,
+        default=None,
+        help="Optional path to a GTFS feed (directory or .zip) to load on startup.",
+    )
 
     benchmark_parser = subparsers.add_parser(
         "benchmark",
@@ -166,11 +179,17 @@ def _build_parser() -> argparse.ArgumentParser:
     transit_demo_parser.add_argument(
         "--transit-network",
         type=Path,
-        required=True,
+        default=None,
         help=(
             "Path to a JSON file with 'stops'/'routes' "
             "(e.g. examples/nairobi_transit_network.json)."
         ),
+    )
+    transit_demo_parser.add_argument(
+        "--gtfs",
+        type=Path,
+        default=None,
+        help="Path to a GTFS feed (directory or .zip); combinable with --transit-network.",
     )
     transit_demo_parser.add_argument(
         "--demand-geojson",
@@ -265,13 +284,28 @@ def _run_transit_demo(args: argparse.Namespace) -> dict[str, Any]:
     org_id = str(args.org_id)
     transit_index = TransitIndex()
 
-    network_path: Path = args.transit_network
-    network_payload = json.loads(network_path.read_text(encoding="utf-8"))
+    stops_payload: list[dict[str, Any]] = []
+    routes_payload: list[dict[str, Any]] = []
+    skipped_notes: list[str] = []
+    if args.transit_network is not None:
+        network_path: Path = args.transit_network
+        network_payload = json.loads(network_path.read_text(encoding="utf-8"))
+        stops_payload.extend(network_payload.get("stops", []))
+        routes_payload.extend(network_payload.get("routes", []))
+    if args.gtfs is not None:
+        gtfs_path: Path = args.gtfs
+        gtfs_payload = load_transit_network_gtfs(gtfs_path, org_id=org_id)
+        stops_payload.extend(gtfs_payload["stops"])
+        routes_payload.extend(gtfs_payload["routes"])
+        skipped_notes.extend(gtfs_payload["skipped"])
+    if not stops_payload:
+        raise ValueError("transit-demo requires --transit-network and/or --gtfs with stops.")
+
     ingest_res = tool_ingest_transit_network(
         transit_index=transit_index,
         org_id=org_id,
-        stops=network_payload.get("stops", []),
-        routes=network_payload.get("routes", []),
+        stops=stops_payload,
+        routes=routes_payload,
     )
 
     demand_path: Path = args.demand_geojson
@@ -327,6 +361,7 @@ def _run_transit_demo(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "org_id": org_id,
         "ingest": ingest_res,
+        "gtfs_skipped": skipped_notes,
         "transit_coverage": coverage_res,
         "interchange_analysis": interchange_res,
         "corridor_congestion": corridors_res,
@@ -370,6 +405,16 @@ def _create_index_from_args(
             org_id=str(args.org_id),
             stops=network_payload.get("stops", []),
             routes=network_payload.get("routes", []),
+        )
+
+    gtfs_path: Path | None = getattr(args, "gtfs", None)
+    if gtfs_path is not None:
+        gtfs_payload = load_transit_network_gtfs(gtfs_path, org_id=str(args.org_id))
+        tool_ingest_transit_network(
+            transit_index=transit_index,
+            org_id=str(args.org_id),
+            stops=gtfs_payload["stops"],
+            routes=gtfs_payload["routes"],
         )
 
     return index, transit_index, added_facilities, store

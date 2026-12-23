@@ -28,5 +28,5 @@
 - [x] ADR-004, `docs/research/AFRICAN_MOBILITY_BRIEF.md`, moat register gate updates
 - [ ] Authorized real paratransit dataset acquisition (DigitalMatatus/partner survey) → proprietary_resources `M3`
 - [ ] Design-partner pilot with real workload data → process_power `M4`
-- [ ] GTFS adapter on top of `ingest_transit_network` (optional interop path)
+- [x] GTFS adapter on top of `ingest_transit_network` (`load_transit_network_gtfs`, dir/.zip + `--gtfs` flag)
 - [ ] Network-distance (non-Haversine) walking impedance for coverage tools

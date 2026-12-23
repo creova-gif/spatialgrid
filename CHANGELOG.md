@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- GTFS adapter (`load_transit_network_gtfs` in `spatialgrid.index`): parses a GTFS feed (directory or `.zip` — `stops.txt`, `routes.txt`, `trips.txt`, `stop_times.txt`, optional `shapes.txt` for geometry) into `ingest_transit_network` payloads, mapping GTFS `route_type` to modes and selecting each route's longest `stop_times` sequence deterministically. Exposed via `--gtfs` on `serve`/`serve-http`/`transit-demo` (combinable with `--transit-network`), with skipped-row diagnostics in the demo output.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added

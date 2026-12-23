@@ -49,7 +49,11 @@ second tenant-scoped index:
   networks in African cities rarely publish GTFS (DigitalMatatus-style data is a
   curated exception). A flat typed contract (stops + routes + category) ingests
   both formal and surveyed-informal data without a heavyweight spec dependency.
-  A GTFS adapter can be added later without changing the index.
+  A GTFS adapter (`load_transit_network_gtfs`, exposed as `--gtfs` on
+  `serve`/`serve-http`/`transit-demo`) was added on top of the contract without
+  changing the index — formal-category stops/routes are derived from
+  `stops.txt`/`routes.txt`/`trips.txt`/`stop_times.txt` with `shapes.txt`
+  geometry.
 - **Microscopic / agent-based traffic simulation (SUMO, MATSim).** Rejected: it
   breaks determinism guarantees and exceeds what planning teams need at the
   screening stage. BPR is deterministic, auditable, and matches the repo's

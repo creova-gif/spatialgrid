@@ -195,6 +195,7 @@ See [`.env.example`](.env.example) for a starter environment template.
 | `--state-file` | `serve` | Path to a `SpatialIndex` JSON snapshot file to load on startup and save after initial seeding. |
 | `--facilities-geojson` | `serve`, `serve-http` | Path to a GeoJSON `FeatureCollection` file to load into the index on startup. |
 | `--transit-network` | `serve`, `serve-http` | Path to a JSON file with `stops`/`routes` to load into `TransitIndex` on startup. |
+| `--gtfs` | `serve`, `serve-http`, `transit-demo` | Path to a GTFS feed (directory or `.zip`) to load into `TransitIndex`; combinable with `--transit-network`. |
 | `--org-id` | `serve`, `serve-http` | Default `org_id` applied to facilities loaded via `--facilities-geojson` (default: `default`). |
 | `--seed-demo` | `serve`, `serve-http` | Seed the index with 25 synthetic `demo-org` facilities on startup. |
 | `--host` / `--port` | `serve-http` | Bind address and port for the HTTP gateway (default: `127.0.0.1:8080`). |

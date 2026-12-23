@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 from starlette.testclient import TestClient
 
 from spatialgrid.api import create_http_app
-from spatialgrid.exceptions import SpatialGridError, TenantIsolationError
+from spatialgrid.exceptions import (
+    InvalidGeometryError,
+    SpatialGridError,
+    TenantIsolationError,
+)
 from spatialgrid.geo_utils import haversine_km
-from spatialgrid.index import TransitIndex, load_demand_nodes_geojson
+from spatialgrid.index import (
+    TransitIndex,
+    load_demand_nodes_geojson,
+    load_transit_network_gtfs,
+)
 from spatialgrid.mcp_tools import (
     tool_corridor_congestion,
     tool_ingest_transit_network,
@@ -484,3 +494,119 @@ def test_nairobi_example_dataset_loads() -> None:
 
     cong = tool_corridor_congestion(org_id=ORG, segments=corridors["segments"])
     assert cong["segment_count"] == len(corridors["segments"])
+
+
+_GTFS_STOPS = """stop_id,stop_name,stop_lat,stop_lon,location_type
+s1,Kenyatta Ave,-1.2864,36.8172,0
+s2,River Road,-1.2833,36.8236,0
+s3,CBD Station,-1.2890,36.8210,1
+s4,Bad Stop,not_a_lat,36.9,0
+"""
+
+_GTFS_ROUTES = """route_id,agency_id,route_short_name,route_long_name,route_type
+r1,agencyX,44,Kenyatta Ave Shuttle,3
+r2,agencyX,,Ghost Line,3
+"""
+
+_GTFS_TRIPS = """route_id,service_id,trip_id,direction_id,shape_id
+r1,wk,t1,0,sh1
+r1,wk,t2,1,sh2
+r1,wk,t3,0,sh1
+r2,wk,t9,0,
+"""
+
+_GTFS_STOP_TIMES = """trip_id,arrival_time,departure_time,stop_id,stop_sequence
+t1,08:00:00,08:00:00,s1,1
+t1,08:05:00,08:05:00,s2,2
+t1,08:10:00,08:10:00,s3,3
+t2,09:00:00,09:00:00,s3,1
+t2,09:05:00,09:05:00,s1,2
+t3,10:00:00,10:00:00,s1,1
+t3,10:05:00,10:05:00,s2,2
+t9,11:00:00,11:00:00,s1,1
+"""
+
+_GTFS_SHAPES = """shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence
+sh1,-1.2864,36.8172,1
+sh1,-1.2850,36.8200,2
+sh1,-1.2833,36.8236,3
+"""
+
+
+def _write_gtfs_feed(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "stops.txt").write_text(_GTFS_STOPS, encoding="utf-8")
+    (root / "routes.txt").write_text(_GTFS_ROUTES, encoding="utf-8")
+    (root / "trips.txt").write_text(_GTFS_TRIPS, encoding="utf-8")
+    (root / "stop_times.txt").write_text(_GTFS_STOP_TIMES, encoding="utf-8")
+    (root / "shapes.txt").write_text(_GTFS_SHAPES, encoding="utf-8")
+    return root
+
+
+def _assert_feed_payload(payload: dict[str, Any]) -> None:
+    stops = payload["stops"]
+    routes = payload["routes"]
+    assert {s["stop_id"] for s in stops} == {"s1", "s2", "s3"}
+    assert all(s["category"] == "formal" for s in stops)
+    assert all(s["h3_index"] for s in stops)
+    assert next(s for s in stops if s["stop_id"] == "s3")["shelter"] is True
+
+    assert [r["route_id"] for r in routes] == ["r1"]
+    route = routes[0]
+    assert route["mode"] == "bus"
+    # Representative trip is t1 (longest sequence), not t2/t3.
+    assert route["stop_ids"] == ["s1", "s2", "s3"]
+    assert route["bidirectional"] is True
+    assert len(route["geometry"]) == 3
+    assert route["metadata"]["agency_id"] == "agencyX"
+    assert next(s for s in stops if s["stop_id"] == "s1")["modes"] == ["bus"]
+
+    assert any("s4" in note for note in payload["skipped"])
+    assert any("r2" in note for note in payload["skipped"])
+
+
+def test_load_gtfs_directory(tmp_path: Path) -> None:
+    payload = load_transit_network_gtfs(_write_gtfs_feed(tmp_path / "feed"), ORG)
+    _assert_feed_payload(payload)
+
+
+def test_load_gtfs_zip(tmp_path: Path) -> None:
+    feed_dir = _write_gtfs_feed(tmp_path / "feed")
+    zip_path = tmp_path / "feed.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        for table in feed_dir.iterdir():
+            archive.write(table, f"nested/{table.name}")
+    payload = load_transit_network_gtfs(zip_path, ORG)
+    _assert_feed_payload(payload)
+
+
+def test_load_gtfs_missing_required_file(tmp_path: Path) -> None:
+    feed = _write_gtfs_feed(tmp_path / "feed")
+    (feed / "stop_times.txt").unlink()
+    with pytest.raises(InvalidGeometryError):
+        load_transit_network_gtfs(feed, ORG)
+
+
+def test_load_gtfs_non_feed_path(tmp_path: Path) -> None:
+    bogus = tmp_path / "not_a_feed.txt"
+    bogus.write_text("hello", encoding="utf-8")
+    with pytest.raises(InvalidGeometryError):
+        load_transit_network_gtfs(bogus, ORG)
+
+
+def test_load_gtfs_end_to_end_ingest(tmp_path: Path) -> None:
+    payload = load_transit_network_gtfs(_write_gtfs_feed(tmp_path / "feed"), ORG)
+    index = TransitIndex()
+    res = tool_ingest_transit_network(
+        transit_index=index,
+        org_id=ORG,
+        stops=payload["stops"],
+        routes=payload["routes"],
+    )
+    assert res["stops_ingested"] == 3
+    assert res["routes_ingested"] == 1
+
+    interchanges = tool_interchange_analysis(
+        transit_index=index, org_id=ORG, max_walk_km=1.0
+    )
+    assert interchanges["org_id"] == ORG
