@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `--gtfs-category formal|paratransit` flag on `transit-demo` + `category` parameter on `load_transit_network_gtfs` — informal-network feeds (e.g. DigitalMatatus) can now ingest as `paratransit` so the formal/informal coverage split stays meaningful.
+
+### Fixed
+- `transit-demo` stride-samples stop-derived siting candidates to stay under the `optimize_siting` 2,000-candidate cap — validated end-to-end against the real DigitalMatatus Nairobi feed (4,284 stops / 136 routes, zero skipped rows).
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

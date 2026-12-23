@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from collections.abc import Sequence
 from pathlib import Path
@@ -206,6 +207,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Path to a GTFS feed (directory or .zip); combinable with --transit-network.",
     )
     transit_demo_parser.add_argument(
+        "--gtfs-category",
+        choices=["formal", "paratransit"],
+        default="formal",
+        help="Transit category assigned to GTFS-ingested stops/routes (default: formal).",
+    )
+    transit_demo_parser.add_argument(
         "--walk-graph",
         type=Path,
         default=None,
@@ -315,7 +322,9 @@ def _run_transit_demo(args: argparse.Namespace) -> dict[str, Any]:
         routes_payload.extend(network_payload.get("routes", []))
     if args.gtfs is not None:
         gtfs_path: Path = args.gtfs
-        gtfs_payload = load_transit_network_gtfs(gtfs_path, org_id=org_id)
+        gtfs_payload = load_transit_network_gtfs(
+            gtfs_path, org_id=org_id, category=args.gtfs_category
+        )
         stops_payload.extend(gtfs_payload["stops"])
         routes_payload.extend(gtfs_payload["routes"])
         skipped_notes.extend(gtfs_payload["skipped"])
@@ -378,6 +387,9 @@ def _run_transit_demo(args: argparse.Namespace) -> dict[str, Any]:
         )
 
     stops_list = transit_index.list_stops(org_id)
+    # optimize_siting caps candidates at 2000; stride-sample the stop list
+    # deterministically so large feeds (e.g. 4k+ GTFS stops) stay in bounds.
+    stride = max(1, math.ceil(len(stops_list) / 2000))
     candidates = [
         {
             "candidate_id": f"cand-{s.stop_id}",
@@ -385,7 +397,7 @@ def _run_transit_demo(args: argparse.Namespace) -> dict[str, Any]:
             "location": s.location.model_dump(),
             "name": f"Candidate at {s.name}",
         }
-        for s in stops_list
+        for s in stops_list[::stride][:2000]
     ]
     siting_res = (
         tool_optimize_siting(

@@ -13,7 +13,7 @@
 
 ## Wave 3: Launch & Design Partner Validation
 - [x] Publish clean `README.md` with reproducible benchmark numbers
-- [ ] Run first external design-partner or open-source release
+- [x] Run first external design-partner or open-source release (v0.3.0 published 2026-12-23)
 
 ## Wave 4: Mobility Domain — Africa-first, worldwide (ADR-004)
 - [x] `TransitIndex` (`index/transit_index.py`) — per-org STRtree over formal + paratransit stops with tenant isolation

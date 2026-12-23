@@ -597,6 +597,14 @@ def test_load_gtfs_non_feed_path(tmp_path: Path) -> None:
         load_transit_network_gtfs(bogus, ORG)
 
 
+def test_load_gtfs_paratransit_category(tmp_path: Path) -> None:
+    payload = load_transit_network_gtfs(
+        _write_gtfs_feed(tmp_path / "feed"), ORG, category="paratransit"
+    )
+    assert all(s["category"] == "paratransit" for s in payload["stops"])
+    assert all(r["category"] == "paratransit" for r in payload["routes"])
+
+
 def test_load_gtfs_end_to_end_ingest(tmp_path: Path) -> None:
     payload = load_transit_network_gtfs(_write_gtfs_feed(tmp_path / "feed"), ORG)
     index = TransitIndex()

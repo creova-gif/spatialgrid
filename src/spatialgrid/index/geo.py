@@ -14,7 +14,14 @@ import h3
 from pydantic import ValidationError
 
 from spatialgrid.exceptions import InvalidGeometryError
-from spatialgrid.models import DemandNode, Facility, GeoPoint, TransitRoute, TransitStop
+from spatialgrid.models import (
+    DemandNode,
+    Facility,
+    GeoPoint,
+    TransitCategory,
+    TransitRoute,
+    TransitStop,
+)
 
 DEFAULT_H3_RESOLUTION = 7
 _DEFAULT_CENTER = GeoPoint(lat=41.8781, lon=-87.6298)
@@ -276,14 +283,20 @@ def _read_gtfs_table(feed: Path, name: str, *, required: bool = True) -> list[di
             return list(csv.DictReader(io.TextIOWrapper(handle, encoding="utf-8-sig")))
 
 
-def load_transit_network_gtfs(path: Path | str, org_id: str) -> dict[str, Any]:
+def load_transit_network_gtfs(
+    path: Path | str,
+    org_id: str,
+    category: TransitCategory = "formal",
+) -> dict[str, Any]:
     """Parse a GTFS feed (directory or .zip) into an ingest_transit_network payload.
 
-    ``stops.txt`` rows (location_type 0/1) become ``formal``-category stops;
-    each ``routes.txt`` row gets a ``formal`` route whose stop sequence is the
-    longest ``stop_times.txt`` sequence among its trips (ties broken by the
+    ``stops.txt`` rows (location_type 0/1) become stops of the given
+    ``category``; each ``routes.txt`` row gets a route whose stop sequence is
+    the longest ``stop_times.txt`` sequence among its trips (ties broken by the
     smallest ``trip_id`` for determinism). ``shapes.txt`` supplies route
-    geometry when present. Returns ``{"stops": [...], "routes": [...],
+    geometry when present. ``category`` defaults to ``"formal"`` (agency GTFS)
+    but should be ``"paratransit"`` for informal-network feeds like
+    DigitalMatatus. Returns ``{"stops": [...], "routes": [...],
     "skipped": [...]}`` where ``skipped`` lists rejected rows.
     """
     feed = Path(path)
@@ -322,7 +335,7 @@ def load_transit_network_gtfs(path: Path | str, org_id: str) -> dict[str, Any]:
             "org_id": org_id,
             "name": (row.get("stop_name") or "").strip() or f"GTFS stop {stop_id}",
             "location": {"lat": point.lat, "lon": point.lon},
-            "category": "formal",
+            "category": category,
             "modes": [],
             "shelter": location_type == 1,
             "h3_index": point_to_h3(point),
@@ -418,7 +431,7 @@ def load_transit_network_gtfs(path: Path | str, org_id: str) -> dict[str, Any]:
                 "route_id": route_id,
                 "org_id": org_id,
                 "name": name,
-                "category": "formal",
+                "category": category,
                 "mode": mode,
                 "stop_ids": sequence,
                 "bidirectional": len(directions) > 1 or not directions,
