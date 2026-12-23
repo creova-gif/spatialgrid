@@ -7,14 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 ### Added
 - Network-distance walking impedance (ADR-005): `ingest_walk_graph` tool (13th MCP tool) + `POST /v1/transit/walk-graph/ingest`, `WalkGraphIndex`/`WalkGraphView` per-org walking-network store with STRtree snapping, multi-source tagged Dijkstra (`solver.walking.network_distances`), and `impedance: "haversine" | "network"` + `snap_max_km` on `transit_coverage` and `optimize_siting`. On the Nairobi example, network impedance reveals the haversine mode overstates coverage by ~25 points (93.75% → 68.75% at 600m).
-- `examples/nairobi_walk_graph.json` synthetic metro-grid walk graph (2385 nodes / 4672 edges, MANIFEST-registered) and `--walk-graph` flag on `serve`/`serve-http`/`transit-demo`; `transit-demo` reports haversine and network coverage side-by-side.
+- `examples/nairobi_walk_graph.json` synthetic metro-grid walk graph (2385 nodes / 4672 edges, MANIFEST-registered) and `--walk-graph` flag on `serve`/`serve-http`/`transit-demo`; `transit-demo` reports haversine and network coverage/siting side-by-side.
 - GTFS adapter (`load_transit_network_gtfs` in `spatialgrid.index`): parses a GTFS feed (directory or `.zip` — `stops.txt`, `routes.txt`, `trips.txt`, `stop_times.txt`, optional `shapes.txt` for geometry) into `ingest_transit_network` payloads, mapping GTFS `route_type` to modes and selecting each route's longest `stop_times` sequence deterministically. Exposed via `--gtfs` on `serve`/`serve-http`/`transit-demo` (combinable with `--transit-network`), with skipped-row diagnostics in the demo output.
-
-## [0.3.0] - 2026-12-22
-
-### Added
 - African-city mobility domain extension (ADR-004): five new deterministic tools — `ingest_transit_network` (formal + paratransit stops/routes), `transit_coverage` (demand coverage with formal-vs-paratransit split), `interchange_analysis` (formal↔paratransit transfer gaps), `corridor_congestion` (BPR volume-delay model, v/c ratios, LOS A–F), and `optimize_siting` (greedy maximal-covering stop/depot siting) — exposed over MCP (12 tools total), authenticated `/v1/*` HTTP endpoints, and OpenAPI `3.1.0` schemas.
 - `TransitIndex` (`spatialgrid.index.transit_index`) — per-`org_id` `STRtree` over transit stops with `TenantIsolationError` scoping, plus `TransitCategory` (`formal`/`paratransit`) contract types in `models.py`.
 - Nairobi example datasets (`examples/nairobi_transit_network.json`, `nairobi_demand.geojson`, `nairobi_corridors.json`) with `examples/MANIFEST.yaml` SHA-256 IP provenance register, `spatialgrid transit-demo` CLI command, and `--transit-network` flag on `serve`/`serve-http`.
