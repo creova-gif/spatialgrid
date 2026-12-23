@@ -336,6 +336,9 @@ def tool_optimize_siting(
     demand_nodes: list[dict[str, Any]],
     k: int,
     coverage_radius_km: float = 0.5,
+    impedance: ImpedanceMode = "haversine",
+    snap_max_km: float = 0.5,
+    walk_graph_index: WalkGraphIndex | None = None,
 ) -> dict[str, Any]:
     """Select k sites greedily maximizing demand coverage within a service radius."""
     with _log_tool_call("optimize_siting", org_id=org_id):
@@ -345,8 +348,15 @@ def tool_optimize_siting(
             demand_nodes=[DemandNode.model_validate(n) for n in demand_nodes],
             k=k,
             coverage_radius_km=coverage_radius_km,
+            impedance=impedance,
+            snap_max_km=snap_max_km,
         )
-        return optimize_siting(request).model_dump()
+        walk_graph = (
+            walk_graph_index.graph_view(org_id)
+            if (impedance == "network" and walk_graph_index is not None)
+            else None
+        )
+        return optimize_siting(request, walk_graph=walk_graph).model_dump()
 
 
 def tool_list_transit_stops(
@@ -600,6 +610,8 @@ def create_mcp_server(
         demand_nodes: list[dict[str, Any]],
         k: int,
         coverage_radius_km: float = 0.5,
+        impedance: ImpedanceMode = "haversine",
+        snap_max_km: float = 0.5,
     ) -> dict[str, Any]:
         """Select k sites greedily maximizing demand coverage (maximal covering location)."""
         return tool_optimize_siting(
@@ -608,6 +620,9 @@ def create_mcp_server(
             demand_nodes=demand_nodes,
             k=k,
             coverage_radius_km=coverage_radius_km,
+            impedance=impedance,
+            snap_max_km=snap_max_km,
+            walk_graph_index=active_walk,
         )
 
     return mcp

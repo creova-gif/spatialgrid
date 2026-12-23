@@ -790,3 +790,77 @@ def test_transit_coverage_network_requires_graph() -> None:
             ],
             impedance="network",
         )
+
+
+def test_optimize_siting_network_vs_haversine() -> None:
+    # Candidate at n11. d1 sits on n11; d2 sits on n22 — 1.57 km haversine
+    # from the candidate but 2.2 km over the grid (two 1.1 km edges).
+    # At a 1.7 km radius haversine covers both; network covers only d1.
+    candidates = [
+        {
+            "candidate_id": "cand-n11",
+            "org_id": ORG,
+            "location": {"lat": -1.280, "lon": 36.820},
+            "name": "Center",
+        }
+    ]
+    demand_nodes = [
+        {
+            "demand_id": "d1",
+            "org_id": ORG,
+            "location": {"lat": -1.280, "lon": 36.820},
+            "demand_units": 10,
+        },
+        {
+            "demand_id": "d2",
+            "org_id": ORG,
+            "location": {"lat": -1.270, "lon": 36.830},
+            "demand_units": 20,
+        },
+    ]
+    hav = tool_optimize_siting(
+        org_id=ORG,
+        candidates=candidates,
+        demand_nodes=demand_nodes,
+        k=1,
+        coverage_radius_km=1.7,
+    )
+    assert hav["impedance"] == "haversine"
+    assert hav["covered_demand_units"] == 30
+
+    index = _walk_graph_index()
+    net = tool_optimize_siting(
+        org_id=ORG,
+        candidates=candidates,
+        demand_nodes=demand_nodes,
+        k=1,
+        coverage_radius_km=1.7,
+        impedance="network",
+        walk_graph_index=index,
+    )
+    assert net["impedance"] == "network"
+    assert net["covered_demand_units"] == 10
+
+
+def test_optimize_siting_network_requires_graph() -> None:
+    with pytest.raises(SpatialGridError):
+        tool_optimize_siting(
+            org_id=ORG,
+            candidates=[
+                {
+                    "candidate_id": "c1",
+                    "org_id": ORG,
+                    "location": {"lat": -1.280, "lon": 36.820},
+                }
+            ],
+            demand_nodes=[
+                {
+                    "demand_id": "d1",
+                    "org_id": ORG,
+                    "location": {"lat": -1.280, "lon": 36.820},
+                    "demand_units": 1,
+                }
+            ],
+            k=1,
+            impedance="network",
+        )

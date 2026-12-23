@@ -398,6 +398,19 @@ def _run_transit_demo(args: argparse.Namespace) -> dict[str, Any]:
         if candidates
         else None
     )
+    network_siting_res = (
+        tool_optimize_siting(
+            org_id=org_id,
+            candidates=candidates,
+            demand_nodes=demand_nodes,
+            k=5,
+            coverage_radius_km=0.6,
+            impedance="network",
+            walk_graph_index=walk_graph_index,
+        )
+        if candidates and walk_graph_ingest is not None
+        else None
+    )
 
     return {
         "org_id": org_id,
@@ -409,6 +422,7 @@ def _run_transit_demo(args: argparse.Namespace) -> dict[str, Any]:
         "interchange_analysis": interchange_res,
         "corridor_congestion": corridors_res,
         "optimize_siting": siting_res,
+        "optimize_siting_network": network_siting_res,
     }
 
 

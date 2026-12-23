@@ -23,9 +23,11 @@ the class of overclaim this engine exists to eliminate.
   `(distance, source_tag)` so callers recover the *nearest stop in network
   terms*, not just reachability. Demand nodes snap similarly (leg added at
   compare time).
-- `transit_coverage` gains `impedance: "haversine" | "network"` +
-  `snap_max_km`; the response echoes `impedance` so consumers can tell
-  which model produced the figure. `ingest_walk_graph` is the 13th MCP
+- `transit_coverage` and `optimize_siting` gain
+  `impedance: "haversine" | "network"` + `snap_max_km`; both responses
+  echo `impedance` so consumers can tell which model produced the figure.
+  In siting, each candidate's coverage set is one Dijkstra fan-out from
+  its snapped location — O(candidates × E log V). `ingest_walk_graph` is the 13th MCP
   tool; `POST /v1/transit/walk-graph/ingest` is the HTTP path; `--walk-graph`
   loads a `{nodes, edges}` JSON file on `serve`/`serve-http`/`transit-demo`.
 - Graph format is a plain JSON contract (nodes with `GeoPoint`s, edges

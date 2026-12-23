@@ -4,16 +4,21 @@ from __future__ import annotations
 
 import time
 
-from spatialgrid.exceptions import TenantIsolationError
+from spatialgrid.exceptions import SpatialGridError, TenantIsolationError
 from spatialgrid.geo_utils import haversine_km
+from spatialgrid.index.walk_graph import WalkGraphView
 from spatialgrid.models import (
     OptimizeSitingRequest,
     OptimizeSitingResponse,
     SitePick,
 )
+from spatialgrid.solver.walking import network_distances
 
 
-def optimize_siting(request: OptimizeSitingRequest) -> OptimizeSitingResponse:
+def optimize_siting(
+    request: OptimizeSitingRequest,
+    walk_graph: WalkGraphView | None = None,
+) -> OptimizeSitingResponse:
     """Select k sites greedily maximizing covered demand within the service radius.
 
     This is the classic Maximal Covering Location Problem (MCLP). The greedy
@@ -36,13 +41,48 @@ def optimize_siting(request: OptimizeSitingRequest) -> OptimizeSitingResponse:
             )
 
     coverage: list[list[int]] = []
-    for candidate in request.candidates:
-        covered_indices = [
-            idx
-            for idx, node in enumerate(request.demand_nodes)
-            if haversine_km(candidate.location, node.location) <= request.coverage_radius_km
+    if request.impedance == "network":
+        if walk_graph is None:
+            raise SpatialGridError(
+                "Network impedance requested but no walk graph is ingested "
+                f"for org '{request.org_id}'."
+            )
+        demand_snaps = [
+            walk_graph.snap(n.location.lat, n.location.lon, request.snap_max_km)
+            for n in request.demand_nodes
         ]
-        coverage.append(covered_indices)
+        for candidate in request.candidates:
+            cand_snap = walk_graph.snap(
+                candidate.location.lat, candidate.location.lon, request.snap_max_km
+            )
+            covered_indices = []
+            if cand_snap is not None:
+                cand_node, cand_leg = cand_snap
+                distances = network_distances(
+                    walk_graph.adjacency,
+                    {cand_node: (cand_leg, 0)},
+                    request.coverage_radius_km,
+                )
+                covered_indices = [
+                    idx
+                    for idx, snap in enumerate(demand_snaps)
+                    if snap is not None
+                    and (
+                        distances.get(snap[0]) is not None
+                        and snap[1] + distances[snap[0]][0]
+                        <= request.coverage_radius_km
+                    )
+                ]
+            coverage.append(covered_indices)
+    else:
+        for candidate in request.candidates:
+            covered_indices = [
+                idx
+                for idx, node in enumerate(request.demand_nodes)
+                if haversine_km(candidate.location, node.location)
+                <= request.coverage_radius_km
+            ]
+            coverage.append(covered_indices)
 
     uncovered: set[int] = set(range(len(request.demand_nodes)))
     remaining = sorted(
@@ -94,6 +134,7 @@ def optimize_siting(request: OptimizeSitingRequest) -> OptimizeSitingResponse:
     return OptimizeSitingResponse(
         org_id=request.org_id,
         coverage_radius_km=request.coverage_radius_km,
+        impedance=request.impedance,
         selected=selected,
         covered_demand_units=covered_units,
         total_demand_units=total_units,

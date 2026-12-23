@@ -176,7 +176,7 @@ for match in response.matches:
 | `POST /v1/transit/walk-graph/ingest` | Ingest a walking-network graph (`nodes` + `edges`) for network impedance |
 | `POST /v1/transit/interchanges` | Quantify formal↔paratransit transfer gaps |
 | `POST /v1/corridors/congestion` | BPR corridor congestion screening (v/c, LOS A–F) |
-| `POST /v1/siting/optimize` | Greedy maximal-covering siting for new stops/depots |
+| `POST /v1/siting/optimize` | Greedy maximal-covering siting for new stops/depots (`impedance: haversine\|network`) |
 
 ---
 
@@ -201,7 +201,7 @@ See [`.env.example`](.env.example) for a starter environment template.
 | `--facilities-geojson` | `serve`, `serve-http` | Path to a GeoJSON `FeatureCollection` file to load into the index on startup. |
 | `--transit-network` | `serve`, `serve-http` | Path to a JSON file with `stops`/`routes` to load into `TransitIndex` on startup. |
 | `--gtfs` | `serve`, `serve-http`, `transit-demo` | Path to a GTFS feed (directory or `.zip`) to load into `TransitIndex`; combinable with `--transit-network`. |
-| `--walk-graph` | `serve`, `serve-http`, `transit-demo` | Path to a walk-graph JSON file (`nodes`/`edges`) enabling `impedance="network"` on `transit_coverage`. |
+| `--walk-graph` | `serve`, `serve-http`, `transit-demo` | Path to a walk-graph JSON file (`nodes`/`edges`) enabling `impedance="network"` on `transit_coverage` and `optimize_siting`. |
 | `--org-id` | `serve`, `serve-http` | Default `org_id` applied to facilities loaded via `--facilities-geojson` (default: `default`). |
 | `--seed-demo` | `serve`, `serve-http` | Seed the index with 25 synthetic `demo-org` facilities on startup. |
 | `--host` / `--port` | `serve-http` | Bind address and port for the HTTP gateway (default: `127.0.0.1:8080`). |

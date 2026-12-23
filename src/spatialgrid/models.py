@@ -533,6 +533,19 @@ class OptimizeSitingRequest(BaseModel):
     demand_nodes: list[DemandNode] = Field(..., min_length=1, max_length=10_000)
     k: int = Field(..., ge=1, le=100)
     coverage_radius_km: float = Field(default=0.5, gt=0.0, le=10.0)
+    impedance: ImpedanceMode = Field(
+        default="haversine",
+        description=(
+            "Coverage distance model: 'haversine' straight-line or 'network' "
+            "shortest path over an ingested walk graph."
+        ),
+    )
+    snap_max_km: float = Field(
+        default=0.5,
+        gt=0.0,
+        le=5.0,
+        description="Max haversine distance to snap points onto the walk graph.",
+    )
 
     @field_validator("candidates")
     @classmethod
@@ -574,6 +587,10 @@ class OptimizeSitingResponse(BaseModel):
 
     org_id: str
     coverage_radius_km: float = Field(..., gt=0.0)
+    impedance: ImpedanceMode = Field(
+        default="haversine",
+        description="Distance model used for the coverage radius.",
+    )
     selected: list[SitePick]
     covered_demand_units: int = Field(..., ge=0)
     total_demand_units: int = Field(..., ge=0)

@@ -606,7 +606,10 @@ def create_http_app(
 
     def _handle_optimize_siting(payload: dict[str, Any], _request: Request) -> JSONResponse:
         req = OptimizeSitingRequest.model_validate(payload)
-        result = optimize_siting(req)
+        walk_graph = (
+            active_walk.graph_view(req.org_id) if req.impedance == "network" else None
+        )
+        result = optimize_siting(req, walk_graph=walk_graph)
         return JSONResponse(result.model_dump(), status_code=200)
 
     routes = [
