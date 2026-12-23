@@ -29,4 +29,4 @@
 - [ ] Authorized real paratransit dataset acquisition (DigitalMatatus/partner survey) → proprietary_resources `M3`
 - [ ] Design-partner pilot with real workload data → process_power `M4`
 - [x] GTFS adapter on top of `ingest_transit_network` (`load_transit_network_gtfs`, dir/.zip + `--gtfs` flag)
-- [ ] Network-distance (non-Haversine) walking impedance for coverage tools
+- [x] Network-distance (non-Haversine) walking impedance for coverage tools (ADR-005: `ingest_walk_graph` + `impedance="network"` on `transit_coverage`)

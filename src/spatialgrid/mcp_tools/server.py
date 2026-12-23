@@ -14,6 +14,7 @@ from spatialgrid.exceptions import SpatialGridError, TenantIsolationError
 from spatialgrid.index import (
     SpatialIndex,
     TransitIndex,
+    WalkGraphIndex,
     generate_synthetic_facilities,
     load_facilities_geojson,
 )
@@ -23,9 +24,12 @@ from spatialgrid.models import (
     CoverageGapRequest,
     DemandNode,
     GeoPoint,
+    ImpedanceMode,
     IngestGeoJSONResponse,
     IngestTransitNetworkRequest,
     IngestTransitNetworkResponse,
+    IngestWalkGraphRequest,
+    IngestWalkGraphResponse,
     InterchangeAnalysisRequest,
     NearestFacilitiesRequest,
     OptimizeDispatchRequest,
@@ -36,6 +40,8 @@ from spatialgrid.models import (
     TransitRoute,
     TransitStop,
     VehicleSpec,
+    WalkGraphEdge,
+    WalkGraphNode,
 )
 from spatialgrid.solver import corridor_congestion, optimize_dispatch, optimize_siting
 
@@ -240,6 +246,30 @@ def tool_ingest_transit_network(
         ).model_dump()
 
 
+def tool_ingest_walk_graph(
+    walk_graph_index: WalkGraphIndex,
+    org_id: str,
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Ingest a walking-network graph (nodes + edges) for network-distance coverage."""
+    with _log_tool_call("ingest_walk_graph", org_id=org_id):
+        request = IngestWalkGraphRequest(
+            org_id=org_id,
+            nodes=[WalkGraphNode.model_validate(n) for n in nodes],
+            edges=[WalkGraphEdge.model_validate(e) for e in edges],
+        )
+        nodes_count, edges_count = walk_graph_index.ingest_graph(request)
+        counts = walk_graph_index.org_graph_counts().get(org_id, {"nodes": 0, "edges": 0})
+        return IngestWalkGraphResponse(
+            org_id=org_id,
+            nodes_ingested=nodes_count,
+            edges_ingested=edges_count,
+            total_org_nodes=counts["nodes"],
+            total_org_edges=counts["edges"],
+        ).model_dump()
+
+
 def tool_transit_coverage(
     transit_index: TransitIndex,
     org_id: str,
@@ -247,6 +277,9 @@ def tool_transit_coverage(
     walk_distance_km: float = 0.5,
     modes: list[str] | None = None,
     category: TransitCategory | None = None,
+    impedance: ImpedanceMode = "haversine",
+    snap_max_km: float = 0.5,
+    walk_graph_index: WalkGraphIndex | None = None,
 ) -> dict[str, Any]:
     """Compute walking-distance transit coverage of demand nodes (formal vs paratransit split)."""
     with _log_tool_call("transit_coverage", org_id=org_id):
@@ -256,8 +289,15 @@ def tool_transit_coverage(
             walk_distance_km=walk_distance_km,
             modes=modes,
             category=category,
+            impedance=impedance,
+            snap_max_km=snap_max_km,
         )
-        return transit_index.transit_coverage(request).model_dump()
+        walk_graph = (
+            walk_graph_index.graph_view(org_id)
+            if (impedance == "network" and walk_graph_index is not None)
+            else None
+        )
+        return transit_index.transit_coverage(request, walk_graph=walk_graph).model_dump()
 
 
 def tool_interchange_analysis(
@@ -341,11 +381,13 @@ def tool_list_transit_routes(
 def create_mcp_server(
     index: SpatialIndex | None = None,
     transit_index: TransitIndex | None = None,
+    walk_graph_index: WalkGraphIndex | None = None,
     seed_demo: bool = False,
 ) -> MCPServer:
     """Create and configure the SpatialGrid MCPServer with all deterministic spatial tools."""
     active_index = index if index is not None else SpatialIndex()
     active_transit = transit_index if transit_index is not None else TransitIndex()
+    active_walk = walk_graph_index if walk_graph_index is not None else WalkGraphIndex()
     if seed_demo:
         active_index.add_facilities(
             generate_synthetic_facilities("demo-org", count=25, seed=42)
@@ -486,12 +528,28 @@ def create_mcp_server(
         return tool_list_transit_routes(transit_index=active_transit, org_id=org_id)
 
     @mcp.tool()
+    def ingest_walk_graph(
+        org_id: str,
+        nodes: list[dict[str, Any]],
+        edges: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Ingest a walking-network graph (nodes + edges) for network-distance impedance."""
+        return tool_ingest_walk_graph(
+            walk_graph_index=active_walk,
+            org_id=org_id,
+            nodes=nodes,
+            edges=edges,
+        )
+
+    @mcp.tool()
     def transit_coverage(
         org_id: str,
         demand_nodes: list[dict[str, Any]],
         walk_distance_km: float = 0.5,
         modes: list[str] | None = None,
         category: TransitCategory | None = None,
+        impedance: ImpedanceMode = "haversine",
+        snap_max_km: float = 0.5,
     ) -> dict[str, Any]:
         """Compute walking-distance transit coverage with formal-vs-paratransit split."""
         return tool_transit_coverage(
@@ -501,6 +559,9 @@ def create_mcp_server(
             walk_distance_km=walk_distance_km,
             modes=modes,
             category=category,
+            impedance=impedance,
+            snap_max_km=snap_max_km,
+            walk_graph_index=active_walk,
         )
 
     @mcp.tool()

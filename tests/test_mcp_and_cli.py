@@ -43,6 +43,7 @@ def test_create_mcp_server_registers_tools() -> None:
         "list_facilities",
         "remove_facility",
         "ingest_transit_network",
+        "ingest_walk_graph",
         "list_transit_stops",
         "list_transit_routes",
         "transit_coverage",

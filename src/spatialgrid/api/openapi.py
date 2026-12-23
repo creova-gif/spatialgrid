@@ -13,6 +13,8 @@ from spatialgrid.models import (
     CoverageGapResponse,
     IngestGeoJSONResponse,
     IngestTransitNetworkResponse,
+    IngestWalkGraphRequest,
+    IngestWalkGraphResponse,
     InterchangeAnalysisRequest,
     InterchangeAnalysisResponse,
     NearestFacilitiesRequest,
@@ -34,6 +36,8 @@ _SCHEMA_MODELS: tuple[type[BaseModel], ...] = (
     OptimizeDispatchResponse,
     IngestGeoJSONResponse,
     IngestTransitNetworkResponse,
+    IngestWalkGraphRequest,
+    IngestWalkGraphResponse,
     TransitCoverageRequest,
     TransitCoverageResponse,
     InterchangeAnalysisRequest,
@@ -448,6 +452,32 @@ def build_openapi_spec(version: str = "0.3.0") -> dict[str, Any]:
                             "description": "Transit network ingestion result.",
                             "content": _json_content(
                                 "#/components/schemas/IngestTransitNetworkResponse"
+                            ),
+                        },
+                        **_error_responses(
+                            ("400", "Invalid request."),
+                            ("413", "Payload too large."),
+                            ("422", "Validation error."),
+                            *auth_errors,
+                        ),
+                    },
+                }
+            },
+            "/v1/transit/walk-graph/ingest": {
+                "post": {
+                    "summary": "Ingest a walking-network graph for network-distance impedance",
+                    "security": bearer_security,
+                    "requestBody": {
+                        "required": True,
+                        "content": _json_content(
+                            "#/components/schemas/IngestWalkGraphRequest"
+                        ),
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "Walk graph ingestion result.",
+                            "content": _json_content(
+                                "#/components/schemas/IngestWalkGraphResponse"
                             ),
                         },
                         **_error_responses(

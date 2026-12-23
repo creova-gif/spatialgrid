@@ -13,11 +13,14 @@ from spatialgrid.index.geo import (
 )
 from spatialgrid.index.spatial_index import SpatialIndex
 from spatialgrid.index.transit_index import TransitIndex
+from spatialgrid.index.walk_graph import WalkGraphIndex, WalkGraphView
 
 __all__ = [
     "DEFAULT_H3_RESOLUTION",
     "SpatialIndex",
     "TransitIndex",
+    "WalkGraphIndex",
+    "WalkGraphView",
     "generate_synthetic_facilities",
     "generate_synthetic_transit_network",
     "h3_grid_disk",

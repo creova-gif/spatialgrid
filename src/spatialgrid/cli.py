@@ -16,6 +16,7 @@ from spatialgrid.benchmarks import format_benchmark_markdown, run_benchmark_suit
 from spatialgrid.index import (
     SpatialIndex,
     TransitIndex,
+    WalkGraphIndex,
     generate_synthetic_facilities,
     load_demand_nodes_geojson,
     load_facilities_geojson,
@@ -26,6 +27,7 @@ from spatialgrid.mcp_tools import (
     tool_corridor_congestion,
     tool_coverage_gap,
     tool_ingest_transit_network,
+    tool_ingest_walk_graph,
     tool_interchange_analysis,
     tool_nearest_facilities,
     tool_optimize_dispatch,
@@ -83,6 +85,12 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Optional path to a GTFS feed (directory or .zip) to load on startup.",
+    )
+    serve_parser.add_argument(
+        "--walk-graph",
+        type=Path,
+        default=None,
+        help="Optional path to a walk-graph JSON file ('nodes'/'edges') for network impedance.",
     )
 
     serve_http_parser = subparsers.add_parser(
@@ -147,6 +155,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional path to a GTFS feed (directory or .zip) to load on startup.",
     )
+    serve_http_parser.add_argument(
+        "--walk-graph",
+        type=Path,
+        default=None,
+        help="Optional path to a walk-graph JSON file ('nodes'/'edges') for network impedance.",
+    )
 
     benchmark_parser = subparsers.add_parser(
         "benchmark",
@@ -190,6 +204,12 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Path to a GTFS feed (directory or .zip); combinable with --transit-network.",
+    )
+    transit_demo_parser.add_argument(
+        "--walk-graph",
+        type=Path,
+        default=None,
+        help="Path to a walk-graph JSON file ('nodes'/'edges') enabling network impedance.",
     )
     transit_demo_parser.add_argument(
         "--demand-geojson",
@@ -283,6 +303,7 @@ def _run_transit_demo(args: argparse.Namespace) -> dict[str, Any]:
     """Run an end-to-end transit/mobility demo over a loaded network dataset."""
     org_id = str(args.org_id)
     transit_index = TransitIndex()
+    walk_graph_index = WalkGraphIndex()
 
     stops_payload: list[dict[str, Any]] = []
     routes_payload: list[dict[str, Any]] = []
@@ -313,6 +334,26 @@ def _run_transit_demo(args: argparse.Namespace) -> dict[str, Any]:
     demand_nodes = [
         n.model_dump() for n in load_demand_nodes_geojson(demand_payload, default_org_id=org_id)
     ]
+
+    walk_graph_ingest: dict[str, Any] | None = None
+    network_coverage_res: dict[str, Any] | None = None
+    if args.walk_graph is not None:
+        walk_graph_path: Path = args.walk_graph
+        walk_payload = json.loads(walk_graph_path.read_text(encoding="utf-8"))
+        walk_graph_ingest = tool_ingest_walk_graph(
+            walk_graph_index=walk_graph_index,
+            org_id=org_id,
+            nodes=walk_payload.get("nodes", []),
+            edges=walk_payload.get("edges", []),
+        )
+        network_coverage_res = tool_transit_coverage(
+            transit_index=transit_index,
+            org_id=org_id,
+            demand_nodes=demand_nodes,
+            walk_distance_km=0.6,
+            impedance="network",
+            walk_graph_index=walk_graph_index,
+        )
 
     coverage_res = tool_transit_coverage(
         transit_index=transit_index,
@@ -362,7 +403,9 @@ def _run_transit_demo(args: argparse.Namespace) -> dict[str, Any]:
         "org_id": org_id,
         "ingest": ingest_res,
         "gtfs_skipped": skipped_notes,
+        "walk_graph_ingest": walk_graph_ingest,
         "transit_coverage": coverage_res,
+        "transit_coverage_network": network_coverage_res,
         "interchange_analysis": interchange_res,
         "corridor_congestion": corridors_res,
         "optimize_siting": siting_res,
@@ -371,7 +414,7 @@ def _run_transit_demo(args: argparse.Namespace) -> dict[str, Any]:
 
 def _create_index_from_args(
     args: argparse.Namespace,
-) -> tuple[SpatialIndex, TransitIndex, bool, SQLiteFacilityStore | None]:
+) -> tuple[SpatialIndex, TransitIndex, WalkGraphIndex, bool, SQLiteFacilityStore | None]:
     """Initialize indexes (with optional snapshot/SQLite store) and load startup data."""
     state_path: Path | None = getattr(args, "state_file", None)
     db_path: Path | None = getattr(args, "db_path", None)
@@ -382,6 +425,7 @@ def _create_index_from_args(
     else:
         index = SpatialIndex(store=store)
     transit_index = TransitIndex(store=store)
+    walk_graph_index = WalkGraphIndex()
 
     added_facilities = False
     if args.seed_demo:
@@ -417,7 +461,17 @@ def _create_index_from_args(
             routes=gtfs_payload["routes"],
         )
 
-    return index, transit_index, added_facilities, store
+    walk_graph_path: Path | None = getattr(args, "walk_graph", None)
+    if walk_graph_path is not None:
+        walk_payload = json.loads(walk_graph_path.read_text(encoding="utf-8"))
+        tool_ingest_walk_graph(
+            walk_graph_index=walk_graph_index,
+            org_id=str(args.org_id),
+            nodes=walk_payload.get("nodes", []),
+            edges=walk_payload.get("edges", []),
+        )
+
+    return index, transit_index, walk_graph_index, added_facilities, store
 
 
 def _load_api_keys_from_env(require_auth: bool) -> dict[str, str] | None:
@@ -443,13 +497,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     if args.command == "serve":
-        index, transit_index, added_facilities, store = _create_index_from_args(args)
+        index, transit_index, walk_graph_index, added_facilities, store = (
+            _create_index_from_args(args)
+        )
         state_path: Path | None = args.state_file
         if state_path is not None and added_facilities:
             index.save_snapshot(state_path)
 
         try:
-            server = create_mcp_server(index=index, transit_index=transit_index, seed_demo=False)
+            server = create_mcp_server(
+                index=index,
+                transit_index=transit_index,
+                walk_graph_index=walk_graph_index,
+                seed_demo=False,
+            )
             server.run()
         finally:
             if store is not None:
@@ -457,11 +518,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "serve-http":
-        index, transit_index, _, store = _create_index_from_args(args)
+        index, transit_index, walk_graph_index, _, store = _create_index_from_args(args)
         api_keys = _load_api_keys_from_env(require_auth=bool(args.require_auth))
         app = create_http_app(
             index=index,
             transit_index=transit_index,
+            walk_graph_index=walk_graph_index,
             api_keys=api_keys,
             rate_limit_rpm=args.rate_limit_rpm,
             on_shutdown=store.close if store is not None else None,

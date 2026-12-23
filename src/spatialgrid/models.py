@@ -193,6 +193,8 @@ class OptimizeDispatchResponse(BaseModel):
 
 TransitCategory = Literal["formal", "paratransit"]
 
+ImpedanceMode = Literal["haversine", "network"]
+
 
 class TransitStop(BaseModel):
     """A transit boarding/alighting point (BRT station, matatu stage, terminus, stop)."""
@@ -279,6 +281,82 @@ class IngestTransitNetworkResponse(BaseModel):
     total_org_routes: int = Field(..., ge=0)
 
 
+class WalkGraphNode(BaseModel):
+    """A vertex in a walking network graph (street junction or path vertex)."""
+
+    node_id: str = Field(..., min_length=1, max_length=128)
+    org_id: str = Field(..., min_length=1, max_length=128)
+    location: GeoPoint
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class WalkGraphEdge(BaseModel):
+    """A link between two walking-graph nodes (street segment or footpath)."""
+
+    edge_id: str = Field(..., min_length=1, max_length=128)
+    org_id: str = Field(..., min_length=1, max_length=128)
+    u: str = Field(..., min_length=1, description="Endpoint node_id.")
+    v: str = Field(..., min_length=1, description="Endpoint node_id.")
+    length_km: float | None = Field(
+        default=None,
+        gt=0.0,
+        description="Edge length in km; defaults to haversine distance between endpoints.",
+    )
+    bidirectional: bool = Field(default=True)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class IngestWalkGraphRequest(BaseModel):
+    """Input contract for the ingest_walk_graph tool."""
+
+    org_id: str = Field(..., min_length=1)
+    nodes: list[WalkGraphNode] = Field(..., min_length=2, max_length=200_000)
+    edges: list[WalkGraphEdge] = Field(..., min_length=1, max_length=500_000)
+
+    @field_validator("nodes")
+    @classmethod
+    def _validate_unique_node_ids(cls, nodes: list[WalkGraphNode]) -> list[WalkGraphNode]:
+        seen: set[str] = set()
+        for node in nodes:
+            if node.node_id in seen:
+                raise ValueError(f"Duplicate node_id in nodes: '{node.node_id}'")
+            seen.add(node.node_id)
+        return nodes
+
+    @field_validator("edges")
+    @classmethod
+    def _validate_unique_edge_ids(cls, edges: list[WalkGraphEdge]) -> list[WalkGraphEdge]:
+        seen: set[str] = set()
+        for edge in edges:
+            if edge.edge_id in seen:
+                raise ValueError(f"Duplicate edge_id in edges: '{edge.edge_id}'")
+            seen.add(edge.edge_id)
+        return edges
+
+    @model_validator(mode="after")
+    def _validate_edge_endpoints(self) -> IngestWalkGraphRequest:
+        node_ids = {n.node_id for n in self.nodes}
+        for edge in self.edges:
+            if edge.u == edge.v:
+                raise ValueError(f"Self-loop edge '{edge.edge_id}' (u == v).")
+            for endpoint in (edge.u, edge.v):
+                if endpoint not in node_ids:
+                    raise ValueError(
+                        f"Edge '{edge.edge_id}' references unknown node '{endpoint}'."
+                    )
+        return self
+
+
+class IngestWalkGraphResponse(BaseModel):
+    """Output contract for ingest_walk_graph."""
+
+    org_id: str
+    nodes_ingested: int = Field(..., ge=0)
+    edges_ingested: int = Field(..., ge=0)
+    total_org_nodes: int = Field(..., ge=0)
+    total_org_edges: int = Field(..., ge=0)
+
+
 class TransitCoverageRequest(BaseModel):
     """Input contract for the transit_coverage deterministic tool."""
 
@@ -289,6 +367,19 @@ class TransitCoverageRequest(BaseModel):
         default=None, description="Restrict coverage to stops serving any of these modes."
     )
     category: TransitCategory | None = Field(default=None)
+    impedance: ImpedanceMode = Field(
+        default="haversine",
+        description=(
+            "Walking-access distance model: 'haversine' straight-line or "
+            "'network' shortest path over an ingested walk graph."
+        ),
+    )
+    snap_max_km: float = Field(
+        default=0.5,
+        gt=0.0,
+        le=5.0,
+        description="Max haversine distance to snap points/stops onto the walk graph.",
+    )
 
 
 class TransitCoverageByCategory(BaseModel):
@@ -312,6 +403,10 @@ class TransitCoverageResponse(BaseModel):
 
     org_id: str
     walk_distance_km: float = Field(..., gt=0.0)
+    impedance: ImpedanceMode = Field(
+        default="haversine",
+        description="Distance model used for the walking-access radius.",
+    )
     total_demand_nodes: int = Field(..., ge=0)
     covered_count: int = Field(..., ge=0)
     uncovered_count: int = Field(..., ge=0)

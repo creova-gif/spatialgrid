@@ -12,6 +12,7 @@ from shapely.strtree import STRtree
 from spatialgrid.exceptions import SpatialGridError, TenantIsolationError
 from spatialgrid.geo_utils import haversine_km
 from spatialgrid.index.geo import DEFAULT_H3_RESOLUTION, point_to_h3
+from spatialgrid.index.walk_graph import WalkGraphView
 from spatialgrid.models import (
     GeoPoint,
     InterchangeAnalysisRequest,
@@ -25,6 +26,7 @@ from spatialgrid.models import (
     TransitStop,
     UncoveredTransitDemand,
 )
+from spatialgrid.solver.walking import network_distances
 from spatialgrid.storage import SQLiteFacilityStore
 
 _KM_PER_DEGREE_LAT = 110.574
@@ -240,7 +242,51 @@ class TransitIndex:
             return None
         return STRtree([Point(s.location.lon, s.location.lat) for s in qualifying])
 
-    def transit_coverage(self, request: TransitCoverageRequest) -> TransitCoverageResponse:
+    def _network_nearest(
+        self,
+        stops: list[TransitStop],
+        demand_snaps: dict[str, tuple[str, float] | None],
+        request: TransitCoverageRequest,
+        walk_graph: WalkGraphView,
+    ) -> dict[str, tuple[TransitStop, float]]:
+        """Map demand_id -> (nearest stop, network walk km) over the walk graph.
+
+        Network walk distance = demand snap leg + graph shortest path + stop
+        snap leg. Stops/nodes that fail to snap within ``snap_max_km`` are
+        unreachable via the network.
+        """
+        sources: dict[str, tuple[float, int]] = {}
+        for idx, stop in enumerate(stops):
+            snap = walk_graph.snap(
+                stop.location.lat, stop.location.lon, request.snap_max_km
+            )
+            if snap is None:
+                continue
+            node_id, leg_km = snap
+            prev = sources.get(node_id)
+            if prev is None or (leg_km, idx) < prev:
+                sources[node_id] = (leg_km, idx)
+        distances = network_distances(
+            walk_graph.adjacency, sources, request.walk_distance_km
+        )
+        result: dict[str, tuple[TransitStop, float]] = {}
+        for demand_id, snap in demand_snaps.items():
+            if snap is None:
+                continue
+            node_id, leg_km = snap
+            hit = distances.get(node_id)
+            if hit is None:
+                continue
+            total_km = leg_km + hit[0]
+            if total_km <= request.walk_distance_km:
+                result[demand_id] = (stops[hit[1]], total_km)
+        return result
+
+    def transit_coverage(
+        self,
+        request: TransitCoverageRequest,
+        walk_graph: WalkGraphView | None = None,
+    ) -> TransitCoverageResponse:
         """Compute walking-distance coverage of demand nodes by transit stops."""
         start = time.perf_counter()
 
@@ -272,6 +318,34 @@ class TransitIndex:
                 [Point(s.location.lon, s.location.lat) for s in paratransit_stops]
             ) if paratransit_stops else None
 
+            net_maps: (
+                tuple[
+                    dict[str, tuple[TransitStop, float]],
+                    dict[str, tuple[TransitStop, float]],
+                    dict[str, tuple[TransitStop, float]],
+                ]
+                | None
+            ) = None
+            if request.impedance == "network":
+                if walk_graph is None:
+                    raise SpatialGridError(
+                        "Network impedance requested but no walk graph is ingested "
+                        f"for org '{request.org_id}'."
+                    )
+                demand_snaps = {
+                    n.demand_id: walk_graph.snap(
+                        n.location.lat, n.location.lon, request.snap_max_km
+                    )
+                    for n in request.demand_nodes
+                }
+                net_maps = (
+                    self._network_nearest(qualifying, demand_snaps, request, walk_graph),
+                    self._network_nearest(formal_stops, demand_snaps, request, walk_graph),
+                    self._network_nearest(
+                        paratransit_stops, demand_snaps, request, walk_graph
+                    ),
+                )
+
             uncovered_nodes: list[UncoveredTransitDemand] = []
             covered_count = 0
             covered_demand_units = 0
@@ -283,9 +357,25 @@ class TransitIndex:
             paratransit_only_count = 0
 
             for node in request.demand_nodes:
-                nearest_stop, nearest_dist = self._nearest_stops(
-                    qualifying, qualifying_tree, node.location.lat, node.location.lon
-                )
+                if net_maps is not None:
+                    nearest_stop, nearest_dist = net_maps[0].get(
+                        node.demand_id, (None, None)
+                    )
+                    _, formal_dist = net_maps[1].get(node.demand_id, (None, None))
+                    _, paratransit_dist = net_maps[2].get(node.demand_id, (None, None))
+                else:
+                    nearest_stop, nearest_dist = self._nearest_stops(
+                        qualifying, qualifying_tree, node.location.lat, node.location.lon
+                    )
+                    _, formal_dist = self._nearest_stops(
+                        formal_stops, formal_tree, node.location.lat, node.location.lon
+                    )
+                    _, paratransit_dist = self._nearest_stops(
+                        paratransit_stops,
+                        paratransit_tree,
+                        node.location.lat,
+                        node.location.lon,
+                    )
                 covered = nearest_dist is not None and nearest_dist <= request.walk_distance_km
                 if covered:
                     covered_count += 1
@@ -301,12 +391,6 @@ class TransitIndex:
                         )
                     )
 
-                _, formal_dist = self._nearest_stops(
-                    formal_stops, formal_tree, node.location.lat, node.location.lon
-                )
-                _, paratransit_dist = self._nearest_stops(
-                    paratransit_stops, paratransit_tree, node.location.lat, node.location.lon
-                )
                 formal_ok = (
                     formal_dist is not None and formal_dist <= request.walk_distance_km
                 )
@@ -331,6 +415,7 @@ class TransitIndex:
         return TransitCoverageResponse(
             org_id=request.org_id,
             walk_distance_km=request.walk_distance_km,
+            impedance=request.impedance,
             total_demand_nodes=total_nodes,
             covered_count=covered_count,
             uncovered_count=total_nodes - covered_count,

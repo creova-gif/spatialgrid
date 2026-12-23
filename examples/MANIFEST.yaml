@@ -2,7 +2,7 @@
 # Every dataset MUST carry honest provenance. Never relabel synthetic data as observed.
 
 register_version: 1
-last_updated: "2026-12-22"
+last_updated: "2026-12-23"
 
 datasets:
   - file: "nairobi_transit_network.json"
@@ -57,6 +57,24 @@ datasets:
     planned_upgrade_path: >
       Calibrate demand_vph from count surveys or probe-vehicle feeds when
       a design partner provides authorized data.
+
+  - file: "nairobi_walk_graph.json"
+    version: "1.0.0"
+    description: >
+      Walking-network graph over metro Nairobi for network-distance impedance:
+      a regular ~550m street grid (2385 nodes, 4672 bidirectional edges) used by
+      the ingest_walk_graph tool and transit_coverage network mode.
+    sha256: "1696c44fe32a5e0934a58ece2f2e7327c8d7c35b76441e8e276e441e516793df"
+    provenance:
+      geometry_basis: "SYNTHETIC regular grid anchored to metro Nairobi bounds — NOT real OSM street geometry."
+      attributes_basis: "SYNTHETIC — edge lengths are exact haversine between grid nodes."
+      derived_from: []
+      license: "MIT (generated artifact)"
+      NOT_suitable_for: "Real walking-distance claims, accessibility analysis, published figures."
+    planned_upgrade_path: >
+      Replace with an OSM-derived walking graph (OSMnx/osmium export) for
+      Nairobi CBD when a license-clean extract pipeline lands; this file stays
+      the synthetic fallback fixture.
 
   - file: "chicago_facilities.geojson"
     version: "1.0.0"

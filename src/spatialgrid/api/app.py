@@ -35,10 +35,11 @@ from spatialgrid.exceptions import (
     SpatialGridError,
     TenantIsolationError,
 )
-from spatialgrid.index import SpatialIndex, TransitIndex
+from spatialgrid.index import SpatialIndex, TransitIndex, WalkGraphIndex
 from spatialgrid.mcp_tools import (
     tool_ingest_geojson,
     tool_ingest_transit_network,
+    tool_ingest_walk_graph,
     tool_list_facilities,
     tool_list_transit_routes,
     tool_list_transit_stops,
@@ -234,6 +235,7 @@ def _check_org_match(authed_org: str | None, target_org: str | None) -> JSONResp
 def create_http_app(
     index: SpatialIndex | None = None,
     transit_index: TransitIndex | None = None,
+    walk_graph_index: WalkGraphIndex | None = None,
     api_keys: dict[str, str] | None = None,
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
     on_shutdown: Callable[[], None] | None = None,
@@ -243,6 +245,7 @@ def create_http_app(
     """Create the SpatialGrid Starlette HTTP API application."""
     active_index = index if index is not None else SpatialIndex()
     active_transit = transit_index if transit_index is not None else TransitIndex()
+    active_walk = walk_graph_index if walk_graph_index is not None else WalkGraphIndex()
     metrics = MetricsRegistry()
     rate_limiter = (
         _SlidingWindowRateLimiter(rate_limit_rpm) if rate_limit_rpm is not None else None
@@ -563,8 +566,31 @@ def create_http_app(
 
     def _handle_transit_coverage(payload: dict[str, Any], _request: Request) -> JSONResponse:
         req = TransitCoverageRequest.model_validate(payload)
-        result = active_transit.transit_coverage(req)
+        walk_graph = (
+            active_walk.graph_view(req.org_id) if req.impedance == "network" else None
+        )
+        result = active_transit.transit_coverage(req, walk_graph=walk_graph)
         return JSONResponse(result.model_dump(), status_code=200)
+
+    def _handle_walk_graph_ingest(
+        payload: dict[str, Any], _request: Request
+    ) -> JSONResponse:
+        org_id = payload.get("org_id")
+        if not isinstance(org_id, str) or not org_id:
+            return JSONResponse(
+                {"error": "Missing required field 'org_id'."}, status_code=400
+            )
+        nodes = payload.get("nodes")
+        edges = payload.get("edges")
+        if not isinstance(nodes, list) or not isinstance(edges, list):
+            return JSONResponse(
+                {"error": "Missing required fields 'nodes' and 'edges' (lists)."},
+                status_code=400,
+            )
+        result = tool_ingest_walk_graph(
+            active_walk, org_id=org_id, nodes=nodes, edges=edges
+        )
+        return JSONResponse(result, status_code=200)
 
     def _handle_interchanges(payload: dict[str, Any], _request: Request) -> JSONResponse:
         req = InterchangeAnalysisRequest.model_validate(payload)
@@ -616,6 +642,11 @@ def create_http_app(
             methods=["GET"],
         ),
         Route("/v1/transit/ingest", _v1_post(_handle_transit_ingest), methods=["POST"]),
+        Route(
+            "/v1/transit/walk-graph/ingest",
+            _v1_post(_handle_walk_graph_ingest),
+            methods=["POST"],
+        ),
         Route(
             "/v1/transit/coverage",
             _v1_post(_handle_transit_coverage),

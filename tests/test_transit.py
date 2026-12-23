@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from starlette.testclient import TestClient
 
 from spatialgrid.api import create_http_app
@@ -19,12 +20,14 @@ from spatialgrid.exceptions import (
 from spatialgrid.geo_utils import haversine_km
 from spatialgrid.index import (
     TransitIndex,
+    WalkGraphIndex,
     load_demand_nodes_geojson,
     load_transit_network_gtfs,
 )
 from spatialgrid.mcp_tools import (
     tool_corridor_congestion,
     tool_ingest_transit_network,
+    tool_ingest_walk_graph,
     tool_interchange_analysis,
     tool_optimize_siting,
     tool_transit_coverage,
@@ -41,7 +44,7 @@ from spatialgrid.models import (
     TransitRoute,
     TransitStop,
 )
-from spatialgrid.solver import corridor_congestion, optimize_siting
+from spatialgrid.solver import corridor_congestion, network_distances, optimize_siting
 from spatialgrid.storage import SQLiteFacilityStore
 
 ORG = "nairobi-demo"
@@ -610,3 +613,180 @@ def test_load_gtfs_end_to_end_ingest(tmp_path: Path) -> None:
         transit_index=index, org_id=ORG, max_walk_km=1.0
     )
     assert interchanges["org_id"] == ORG
+
+
+_WALK_GRAPH_NODES = [
+    {
+        "node_id": f"n{r}{c}",
+        "org_id": ORG,
+        "location": {"lat": -1.290 + r * 0.01, "lon": 36.81 + c * 0.01},
+    }
+    for r in range(3)
+    for c in range(3)
+]
+_WALK_GRAPH_EDGES = [
+    {
+        "edge_id": f"e-r{r}{c}",
+        "org_id": ORG,
+        "u": f"n{r}{c}",
+        "v": f"n{r}{c + 1}",
+        "length_km": 1.1,
+    }
+    for r in range(3)
+    for c in range(2)
+] + [
+    {
+        "edge_id": f"e-c{r}{c}",
+        "org_id": ORG,
+        "u": f"n{r}{c}",
+        "v": f"n{r + 1}{c}",
+        "length_km": 1.1,
+    }
+    for r in range(2)
+    for c in range(3)
+]
+
+
+def _walk_graph_index() -> WalkGraphIndex:
+    index = WalkGraphIndex()
+    res = tool_ingest_walk_graph(
+        walk_graph_index=index,
+        org_id=ORG,
+        nodes=_WALK_GRAPH_NODES,
+        edges=_WALK_GRAPH_EDGES,
+    )
+    assert res["nodes_ingested"] == 9
+    assert res["edges_ingested"] == 12
+    return index
+
+
+def test_ingest_walk_graph_and_snap() -> None:
+    index = _walk_graph_index()
+    view = index.graph_view(ORG)
+    assert view is not None
+    snap = view.snap(-1.2901, 36.8101, 0.5)
+    assert snap is not None and snap[0] == "n00"
+    assert view.snap(0.0, 0.0, 0.5) is None
+    counts = index.org_graph_counts()[ORG]
+    assert counts == {"nodes": 9, "edges": 12}
+
+
+def test_ingest_walk_graph_validation() -> None:
+    index = WalkGraphIndex()
+    with pytest.raises(ValidationError):
+        tool_ingest_walk_graph(
+            walk_graph_index=index,
+            org_id=ORG,
+            nodes=_WALK_GRAPH_NODES,
+            edges=[
+                {"edge_id": "bad", "org_id": ORG, "u": "n00", "v": "ghost"}
+            ],
+        )
+    with pytest.raises(SpatialGridError):
+        tool_ingest_walk_graph(
+            walk_graph_index=index,
+            org_id=ORG,
+            nodes=_WALK_GRAPH_NODES,
+            edges=[
+                {
+                    "edge_id": "x",
+                    "org_id": "other-org",
+                    "u": "n00",
+                    "v": "n01",
+                }
+            ],
+        )
+    assert index.graph_view(ORG) is None
+
+
+def test_network_distances_dijkstra() -> None:
+    adjacency = {
+        "a": [("b", 1.0)],
+        "b": [("a", 1.0), ("c", 1.0)],
+        "c": [("b", 1.0)],
+    }
+    dist = network_distances(adjacency, {"a": (0.1, 0)}, cutoff_km=3.0)
+    assert dist["a"] == (0.1, 0)
+    assert dist["b"] == (1.1, 0)
+    assert dist["c"] == (2.1, 0)
+    # Cutoff trims nodes beyond the radius.
+    dist = network_distances(adjacency, {"a": (0.1, 0)}, cutoff_km=1.5)
+    assert "c" not in dist
+    # Nearest source tag wins.
+    dist = network_distances(
+        adjacency, {"a": (0.0, 0), "c": (0.0, 1)}, cutoff_km=5.0
+    )
+    assert dist["b"] == (1.0, 0) or dist["b"] == (1.0, 1)
+
+
+def test_transit_coverage_network_vs_haversine() -> None:
+    # Formal stop at n00. d1 near n11 (2 edges = 2.2 km network, ~1.57 km
+    # haversine), d2 near n12 (3 edges = 3.3 km network, ~2.48 km haversine).
+    # At a 3.0 km radius haversine covers both; the network path misses d2.
+    transit_index = TransitIndex()
+    tool_ingest_transit_network(
+        transit_index=transit_index,
+        org_id=ORG,
+        stops=[
+            {
+                "stop_id": "stop-a",
+                "org_id": ORG,
+                "name": "Grid Stop",
+                "location": {"lat": -1.290, "lon": 36.810},
+                "category": "formal",
+                "modes": ["brt"],
+            }
+        ],
+    )
+    demand_nodes = [
+        {
+            "demand_id": "d1",
+            "org_id": ORG,
+            "location": {"lat": -1.280, "lon": 36.820},
+            "demand_units": 10,
+        },
+        {
+            "demand_id": "d2",
+            "org_id": ORG,
+            "location": {"lat": -1.280, "lon": 36.830},
+            "demand_units": 20,
+        },
+    ]
+    hav = tool_transit_coverage(
+        transit_index=transit_index, org_id=ORG, demand_nodes=demand_nodes,
+        walk_distance_km=3.0,
+    )
+    assert hav["impedance"] == "haversine"
+    assert hav["covered_count"] == 2
+
+    index = _walk_graph_index()
+    net = tool_transit_coverage(
+        transit_index=transit_index,
+        org_id=ORG,
+        demand_nodes=demand_nodes,
+        walk_distance_km=3.0,
+        impedance="network",
+        walk_graph_index=index,
+    )
+    assert net["impedance"] == "network"
+    assert net["covered_count"] == 1
+    assert net["uncovered_count"] == 1
+    assert net["uncovered_nodes"][0]["demand_node"]["demand_id"] == "d2"
+
+
+def test_transit_coverage_network_requires_graph() -> None:
+    transit_index = TransitIndex()
+    with pytest.raises(SpatialGridError):
+        tool_transit_coverage(
+            transit_index=transit_index,
+            org_id=ORG,
+            demand_nodes=[
+                {
+                    "demand_id": "d1",
+                    "org_id": ORG,
+                    "location": {"lat": -1.290, "lon": 36.810},
+                    "demand_units": 1,
+                }
+            ],
+            impedance="network",
+        )
