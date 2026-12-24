@@ -293,6 +293,14 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [`.github/CODEOWNERS`](.github/CODEOW
 
 ---
 
+## Try it on Glama
+
+[![SpatialGrid MCP server](https://glama.ai/mcp/servers/creova-gif/spatialgrid/badges/score.svg)](https://glama.ai/mcp/servers/creova-gif/spatialgrid)
+
+On the [Glama listing](https://glama.ai/mcp/servers/creova-gif/spatialgrid) you can browse this server's tools, check its quality score, and test it online with [MCP Inspector](https://glama.ai/mcp/inspector) before installing.
+
+---
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
