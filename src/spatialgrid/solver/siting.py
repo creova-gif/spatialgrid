@@ -67,11 +67,8 @@ def optimize_siting(
                     idx
                     for idx, snap in enumerate(demand_snaps)
                     if snap is not None
-                    and (
-                        distances.get(snap[0]) is not None
-                        and snap[1] + distances[snap[0]][0]
-                        <= request.coverage_radius_km
-                    )
+                    and (hit := distances.get(snap[0])) is not None
+                    and snap[1] + hit[0] <= request.coverage_radius_km
                 ]
             coverage.append(covered_indices)
     else:

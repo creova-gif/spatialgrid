@@ -10,7 +10,7 @@ from shapely.geometry import Point, box
 from shapely.strtree import STRtree
 
 from spatialgrid.exceptions import TenantIsolationError
-from spatialgrid.geo_utils import haversine_km
+from spatialgrid.geo_utils import haversine_km, haversine_km_pair
 from spatialgrid.models import (
     GeoPoint,
     IngestWalkGraphRequest,
@@ -40,7 +40,7 @@ class WalkGraphView:
         for idx in candidates:
             node_id = self.node_ids[int(idx)]
             loc = self.node_locations[node_id]
-            dist = haversine_km(GeoPoint(lat=lat, lon=lon), loc)
+            dist = haversine_km_pair(lat, lon, loc.lat, loc.lon)
             if dist <= max_snap_km and (best is None or dist < best[1]):
                 best = (node_id, dist)
         return best

@@ -10,11 +10,10 @@ from shapely.geometry import Point, box
 from shapely.strtree import STRtree
 
 from spatialgrid.exceptions import SpatialGridError, TenantIsolationError
-from spatialgrid.geo_utils import haversine_km
+from spatialgrid.geo_utils import haversine_km_pair
 from spatialgrid.index.geo import DEFAULT_H3_RESOLUTION, point_to_h3
 from spatialgrid.index.walk_graph import WalkGraphView
 from spatialgrid.models import (
-    GeoPoint,
     InterchangeAnalysisRequest,
     InterchangeAnalysisResponse,
     InterchangeLink,
@@ -248,18 +247,18 @@ class TransitIndex:
         demand_snaps: dict[str, tuple[str, float] | None],
         request: TransitCoverageRequest,
         walk_graph: WalkGraphView,
+        stop_snaps: dict[str, tuple[str, float] | None],
     ) -> dict[str, tuple[TransitStop, float]]:
         """Map demand_id -> (nearest stop, network walk km) over the walk graph.
 
         Network walk distance = demand snap leg + graph shortest path + stop
-        snap leg. Stops/nodes that fail to snap within ``snap_max_km`` are
-        unreachable via the network.
+        snap leg. ``stop_snaps`` is a caller-shared stop_id -> snap cache so
+        each stop is snapped exactly once across category passes; stops that
+        fail to snap within ``snap_max_km`` are unreachable via the network.
         """
         sources: dict[str, tuple[float, int]] = {}
         for idx, stop in enumerate(stops):
-            snap = walk_graph.snap(
-                stop.location.lat, stop.location.lon, request.snap_max_km
-            )
+            snap = stop_snaps.get(stop.stop_id)
             if snap is None:
                 continue
             node_id, leg_km = snap
@@ -338,13 +337,42 @@ class TransitIndex:
                     )
                     for n in request.demand_nodes
                 }
-                net_maps = (
-                    self._network_nearest(qualifying, demand_snaps, request, walk_graph),
-                    self._network_nearest(formal_stops, demand_snaps, request, walk_graph),
-                    self._network_nearest(
-                        paratransit_stops, demand_snaps, request, walk_graph
-                    ),
+                stop_snaps = {
+                    s.stop_id: walk_graph.snap(
+                        s.location.lat, s.location.lon, request.snap_max_km
+                    )
+                    for s in org_stops
+                }
+                formal_map = self._network_nearest(
+                    formal_stops, demand_snaps, request, walk_graph, stop_snaps
                 )
+                paratransit_map = self._network_nearest(
+                    paratransit_stops, demand_snaps, request, walk_graph, stop_snaps
+                )
+                if request.modes is None:
+                    # Unfiltered/category-only qualifying set is exactly the
+                    # formal/paratransit union — derive it instead of running a
+                    # third full-graph Dijkstra. Formal wins ties deterministically.
+                    if request.category is None:
+                        nearest_map: dict[str, tuple[TransitStop, float]] = {}
+                        for demand_id in demand_snaps:
+                            f = formal_map.get(demand_id)
+                            p = paratransit_map.get(demand_id)
+                            if f is not None and (p is None or f[1] <= p[1]):
+                                nearest_map[demand_id] = f
+                            elif p is not None:
+                                nearest_map[demand_id] = p
+                    else:
+                        nearest_map = (
+                            formal_map
+                            if request.category == "formal"
+                            else paratransit_map
+                        )
+                else:
+                    nearest_map = self._network_nearest(
+                        qualifying, demand_snaps, request, walk_graph, stop_snaps
+                    )
+                net_maps = (nearest_map, formal_map, paratransit_map)
 
             uncovered_nodes: list[UncoveredTransitDemand] = []
             covered_count = 0
@@ -517,6 +545,5 @@ class TransitIndex:
             }
 
 
-def haversine_km_pair(lat_a: float, lon_a: float, lat_b: float, lon_b: float) -> float:
-    """Compute haversine distance between raw coordinate pairs."""
-    return haversine_km(GeoPoint(lat=lat_a, lon=lon_a), GeoPoint(lat=lat_b, lon=lon_b))
+
+
