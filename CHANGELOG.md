@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `examples/nairobi_digitalmatatus_gtfs_2019.zip` — the **real** DigitalMatatus Nairobi GTFS feed (4,284 stops / 136 routes, 2019 survey) as an unmodified upstream artifact, CC0-licensed per the Kenya Open Data catalog, SHA-256 registered in `examples/MANIFEST.yaml` with full provenance + license notes.
 - `--gtfs-category formal|paratransit` flag on `transit-demo` + `category` parameter on `load_transit_network_gtfs` — informal-network feeds (e.g. DigitalMatatus) can now ingest as `paratransit` so the formal/informal coverage split stays meaningful.
 
 ### Fixed

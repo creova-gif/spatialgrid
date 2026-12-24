@@ -22,9 +22,37 @@ datasets:
       suitable_for: "Demos, development fixtures, benchmark geometry."
       NOT_suitable_for: "Operational planning, published research figures, any claim of observed Nairobi service."
     planned_upgrade_path: >
-      Replace with DigitalTransport4Africa GTFS for Nairobi (CC-BY) once
-      licensing attribution is wired into ingest; keep this file as the
-      synthetic fallback fixture.
+      Superseded for real-service analysis by
+      nairobi_digitalmatatus_gtfs_2019.zip (real field-survey GTFS, CC0);
+      keep this file as the synthetic fallback fixture.
+
+  - file: "nairobi_digitalmatatus_gtfs_2019.zip"
+    version: "2019-05-30"
+    description: >
+      REAL DATA — DigitalMatatus GTFS feed for Nairobi's matatu network:
+      4,284 stops and 136 routes collected via field surveys (2018-2019
+      collection round, feed dated 2019-05-30). Unmodified upstream
+      artifact; ingest via `load_transit_network_gtfs` / `--gtfs`.
+    sha256: "d18b4890281efeb54b1bb02e45db8adc26b54c6f39c991124ef5a896aa0c68c4"
+    provenance:
+      geometry_basis: "REAL — surveyed stop/route geometry; validates end-to-end through ingest (0 skipped rows)."
+      attributes_basis: "REAL — route names, stop names, shapes, frequencies as surveyed by the consortium."
+      source_url: "https://gitlab.com/digitaltransport/data/africa/nairobi/-/raw/master/Data/GTFS.zip"
+      producer: "DigitalMatatus consortium — University of Nairobi SCI, Columbia CSUD, MIT Civic Data Design Lab, Groupshot; Rockefeller Foundation funded."
+      retrieved: "2026-12-23"
+      license: >
+        CC0 1.0 (public domain) — declared on the Kenya Open Data /
+        openAFRICA catalog registration for this dataset
+        (open.africa/dataset/gtfs-data-on-public-transport-matatu-routes).
+        The GitLab mirror carries no LICENSE file; rely on the catalog
+        declaration for data rights.
+      attribution: "DigitalMatatus project (Digital Matatus, digitalmatatus.com)."
+      suitable_for: "Real Nairobi transit coverage/interchange/siting analysis; real-feed adapter validation."
+      NOT_suitable_for: "Current-day operational claims — survey is 2018-2019; routes have shifted since."
+    notes: >
+      Service date range 2019-01-01 to 2020-12-31 (per Mobility Database
+      mdb-1815). GTFS carries no formality flag — ingest with
+      category="paratransit" to preserve the formal/informal distinction.
 
   - file: "nairobi_demand.geojson"
     version: "1.0.0"

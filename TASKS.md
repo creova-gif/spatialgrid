@@ -26,7 +26,7 @@
 - [x] `spatialgrid transit-demo` CLI + `--transit-network` flag on `serve`/`serve-http`
 - [x] Benchmark extended 20 → 30 queries (7 categories), test suite +23 transit tests
 - [x] ADR-004, `docs/research/AFRICAN_MOBILITY_BRIEF.md`, moat register gate updates
-- [ ] Authorized real paratransit dataset acquisition (DigitalMatatus/partner survey) → proprietary_resources `M3`
+- [x] Authorized real paratransit dataset acquisition (DigitalMatatus GTFS, CC0, MANIFEST-registered) → proprietary_resources `M3`
 - [ ] Design-partner pilot with real workload data → process_power `M4`
 - [x] GTFS adapter on top of `ingest_transit_network` (`load_transit_network_gtfs`, dir/.zip + `--gtfs` flag)
 - [x] Network-distance (non-Haversine) walking impedance for coverage tools (ADR-005: `ingest_walk_graph` + `impedance="network"` on `transit_coverage` and `optimize_siting`)

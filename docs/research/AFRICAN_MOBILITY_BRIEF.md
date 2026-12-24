@@ -35,7 +35,7 @@ coverage/congestion numbers, not LLM-plausible prose.
 | Source | Coverage | License/Access | Fit |
 | --- | --- | --- | --- |
 | **OpenStreetMap** | Best-available street + POI coverage in most African cities; paratransit routes/stops inconsistent | ODbL | Base geometry, demand proxies, corridor paths |
-| **DigitalMatatus (Nairobi)** | Semi-formal matatu routes + stops, GTFS-converted, ~2014-era vintage | Open (CC BY-NC-style terms vary by artifact — verify per file) | Strongest existing paratransit reference dataset; ideal pilot partner |
+| **DigitalMatatus (Nairobi)** | Semi-formal matatu routes + stops, GTFS-converted, 2018–2019 survey vintage | **CC0 1.0** (Kenya Open Data / openAFRICA catalog declaration; GitLab mirror has no LICENSE file) | Strongest existing paratransit reference dataset — now ingested (`examples/nairobi_digitalmatatus_gtfs_2019.zip`, 4,284 stops / 136 routes) |
 | **Trufi Association / AddisMapTransit** | Crowdsourced GTFS for Addis Ababa and partner cities (Cochabamba, etc.) | Open tools; data licensing varies | Model for how informal networks get formalized |
 | **GTFS / GTFS-RT feeds** | Formal systems: Cape Town MyCiTi, Johannesburg Rea Vaya, BRT systems | Operator-dependent | `ingest_transit_network` formal-category path |
 | **Probe/GPS traces** (WhereIsMyTransport historical archive, operator telematics) | Scarce post-2023; private | Commercial/partnership | Congestion calibration — needed to move corridor work beyond screening |
@@ -69,11 +69,14 @@ worldwide — Africa is the wedge, not the ceiling.
 
 ## 4. Moat Positioning (maps to `moat_register.yaml`)
 
-- **Proprietary resources (M2 → M3 path):** `examples/MANIFEST.yaml` is the
-  provenance-register seed. The M3 gate needs an *authorized real* paratransit
-  dataset — DigitalMatatus-derived or a design-partner survey — with held-out
-  accuracy validation. Every partner survey we ingest (with explicit rights)
-  compounds an asset no scraping competitor can legally rebuild.
+- **Proprietary resources (M3 reached 2026-12-23):** the DigitalMatatus GTFS
+  feed is now a MANIFEST-registered artifact (CC0, SHA-256, unmodified
+  upstream zip) validated end-to-end through `--gtfs` ingest. Because CC0 is
+  openly licensed, the defensibility rests on curation + pipeline, not
+  exclusivity — deepening toward M4 needs an *exclusive* authorized dataset
+  (partner survey, GPS traces, operational telemetry). Every partner survey
+  we ingest (with explicit rights) compounds an asset no scraping competitor
+  can legally rebuild.
 - **Process power (M3 → M4 path):** the 30-query seed-deterministic benchmark
   is the reproducible-harness evidence. M4 requires a paying design partner
   (county transport department, BRT planning consultant, or logistics operator)
@@ -121,9 +124,11 @@ deterministically in seconds.
 - Built from public-domain knowledge of the African urban mobility literature
   (SSATP, ITDP, UN-Habitat, academic paratransit mapping literature) — **not**
   from live primary research this cycle.
-- WhereIsMyTransport's 2023 wind-down is well-documented; exact DigitalMatatus
-  licensing terms must be verified per-artifact before redistribution or
-  commercial embedding.
+- WhereIsMyTransport's 2023 wind-down is well-documented. DigitalMatatus
+  GTFS licensing resolved: **CC0** per the Kenya Open Data catalog entry —
+  verified and recorded in `examples/MANIFEST.yaml` (2026-12-23); other
+  artifacts (maps, shapefiles) still need per-artifact verification before
+  redistribution.
 - All quantitative claims about "majority of trips" are directional (literature
   consensus: paratransit carries 50–90%+ of motorized trips in major
   Sub-Saharan cities depending on city and definition).
