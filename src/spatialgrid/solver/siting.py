@@ -51,26 +51,58 @@ def optimize_siting(
             walk_graph.snap(n.location.lat, n.location.lon, request.snap_max_km)
             for n in request.demand_nodes
         ]
-        for candidate in request.candidates:
-            cand_snap = walk_graph.snap(
-                candidate.location.lat, candidate.location.lon, request.snap_max_km
-            )
-            covered_indices = []
-            if cand_snap is not None:
-                cand_node, cand_leg = cand_snap
+        candidate_snaps = [
+            walk_graph.snap(c.location.lat, c.location.lon, request.snap_max_km)
+            for c in request.candidates
+        ]
+        if sum(d is not None for d in demand_snaps) < sum(
+            c is not None for c in candidate_snaps
+        ):
+            # Demand-driven fan-out: one Dijkstra per demand node collecting
+            # covered candidates, over the reversed adjacency so directed
+            # edges keep their candidate -> demand semantics. Cheaper when
+            # snapped demand nodes outnumber snapped candidates.
+            reversed_adjacency: dict[str, list[tuple[str, float]]] = {
+                n: [] for n in walk_graph.adjacency
+            }
+            for u, neighbors in walk_graph.adjacency.items():
+                for v, weight in neighbors:
+                    reversed_adjacency[v].append((u, weight))
+            coverage = [[] for _ in request.candidates]
+            for d_idx, snap in enumerate(demand_snaps):
+                if snap is None:
+                    continue
                 distances = network_distances(
-                    walk_graph.adjacency,
-                    {cand_node: (cand_leg, 0)},
+                    reversed_adjacency,
+                    {snap[0]: (snap[1], 0)},
                     request.coverage_radius_km,
                 )
-                covered_indices = [
-                    idx
-                    for idx, snap in enumerate(demand_snaps)
-                    if snap is not None
-                    and (hit := distances.get(snap[0])) is not None
-                    and snap[1] + hit[0] <= request.coverage_radius_km
-                ]
-            coverage.append(covered_indices)
+                for c_idx, cand_snap in enumerate(candidate_snaps):
+                    if cand_snap is None:
+                        continue
+                    hit = distances.get(cand_snap[0])
+                    if (
+                        hit is not None
+                        and cand_snap[1] + hit[0] <= request.coverage_radius_km
+                    ):
+                        coverage[c_idx].append(d_idx)
+        else:
+            for cand_snap in candidate_snaps:
+                covered_indices = []
+                if cand_snap is not None:
+                    distances = network_distances(
+                        walk_graph.adjacency,
+                        {cand_snap[0]: (cand_snap[1], 0)},
+                        request.coverage_radius_km,
+                    )
+                    covered_indices = [
+                        idx
+                        for idx, snap in enumerate(demand_snaps)
+                        if snap is not None
+                        and (hit := distances.get(snap[0])) is not None
+                        and snap[1] + hit[0] <= request.coverage_radius_km
+                    ]
+                coverage.append(covered_indices)
     else:
         for candidate in request.candidates:
             covered_indices = [
