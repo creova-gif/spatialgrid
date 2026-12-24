@@ -100,9 +100,32 @@ datasets:
       license: "MIT (generated artifact)"
       NOT_suitable_for: "Real walking-distance claims, accessibility analysis, published figures."
     planned_upgrade_path: >
-      Replace with an OSM-derived walking graph (OSMnx/osmium export) for
-      Nairobi CBD when a license-clean extract pipeline lands; this file stays
-      the synthetic fallback fixture.
+      Superseded for real-street analysis by nairobi_walk_graph_osm.json
+      (real OSM geometry, ODbL); keep this file as the lightweight synthetic
+      fallback fixture.
+
+  - file: "nairobi_walk_graph_osm.json"
+    version: "2026-07-24-osm-base"
+    description: >
+      REAL DATA — OSM-derived walking network for metro Nairobi: 212,371
+      nodes and 222,589 undirected edges over walkable highway classes
+      (footway/path/residential/tertiary/secondary/primary/unclassified/
+      living_street/steps/cycleway/corridor), covering the full demand
+      extent. Edge lengths recomputed as haversine at ingest.
+    sha256: "2bfc7b322706ed78bb964ee9ac7db7d26dc976b66a7a99d5eb21fe573f314ca2"
+    provenance:
+      geometry_basis: "REAL — OSM street/path geometry, OSM base timestamp 2026-07-24."
+      attributes_basis: "REAL — topology from surveyed OSM ways; service/track ways excluded by design."
+      source_url: "https://overpass.kumi.systems/api/interpreter (Overpass query, bbox -1.42,36.68,-1.17,36.93)"
+      generated_by: "scripts/build_osm_walk_graph.py (reproducible pipeline — rerun for any bbox/city)"
+      retrieved: "2026-12-23"
+      license: "ODbL 1.0 — © OpenStreetMap contributors (https://www.openstreetmap.org/copyright)"
+      suitable_for: "Real walking-impedance coverage/siting analysis over metro Nairobi."
+      NOT_suitable_for: "Current-day precision claims — OSM completeness varies by neighborhood (informal settlements under-mapped)."
+    notes: >
+      service/track ways intentionally excluded (dominated by driveways and
+      access aisles rather than the walking network); the Overpass query in
+      scripts/build_osm_walk_graph.py documents the exact class filter.
 
   - file: "chicago_facilities.geojson"
     version: "1.0.0"

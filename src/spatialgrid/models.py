@@ -310,7 +310,7 @@ class IngestWalkGraphRequest(BaseModel):
     """Input contract for the ingest_walk_graph tool."""
 
     org_id: str = Field(..., min_length=1)
-    nodes: list[WalkGraphNode] = Field(..., min_length=2, max_length=200_000)
+    nodes: list[WalkGraphNode] = Field(..., min_length=2, max_length=500_000)
     edges: list[WalkGraphEdge] = Field(..., min_length=1, max_length=500_000)
 
     @field_validator("nodes")
