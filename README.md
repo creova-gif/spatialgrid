@@ -11,6 +11,8 @@
 [![Version](https://img.shields.io/badge/version-0.3.0-informational.svg)](CHANGELOG.md)
 [![Typed: mypy strict](https://img.shields.io/badge/mypy-strict-blue.svg)](pyproject.toml)
 [![Lint: ruff](https://img.shields.io/badge/ruff-checked-purple.svg)](pyproject.toml)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-creova-gif-spatialgrid-95a24e41/badge.svg)](https://www.tensorblock.co/mcp/servers/github-creova-gif-spatialgrid-95a24e41)
+
 
 SpatialGrid fuses GeoJSON/OpenStreetMap facility data, formal + paratransit networks, **H3** hexagonal cells, **Shapely `STRtree`** (R-tree) spatial indexing, and **Google OR-Tools** vehicle routing into deterministic **MCP tools** so agents never hallucinate coordinates, distances, capacities, or dispatch routes — including a mobility toolkit built Africa-first but applicable to informal/paratransit transit markets worldwide (transit coverage, interchange gaps, corridor congestion, stop siting).
 
